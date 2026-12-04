@@ -23,7 +23,6 @@ MAS="${MAS:-0}"
 UNIVERSAL="${UNIVERSAL:-0}"
 APP_NAME="Until"
 APP_DIR="$ROOT/.build/$CONFIGURATION/$APP_NAME.app"
-EXECUTABLE="$ROOT/.build/$CONFIGURATION/Until"
 
 # The App Group's prefix must match the team that signs both bundles. Resolve
 # the identity before writing either Info.plist or the signing entitlements.
@@ -89,17 +88,20 @@ if [[ "$UNIVERSAL" == "1" ]]; then
   build_args+=(--arch arm64 --arch x86_64)
 fi
 swift build "${build_args[@]}"
+# A multi-arch build writes its products somewhere else than a single-arch one
+# (and the location differs between SwiftPM build systems), so ask SwiftPM.
+BIN_DIR="$(swift build "${build_args[@]}" --show-bin-path)"
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/Until"
+cp "$BIN_DIR/Until" "$APP_DIR/Contents/MacOS/Until"
 
 # SwiftPM localized resources (en.lproj / ja.lproj) are compiled into
 # Until_Until.bundle. At runtime the app resolves them via
 # Localization.swift's `localizationBundle`, which looks in Contents/Resources
 # (the conventional, codesign-clean location). Copy the bundle there. Without
 # this, every localized string would silently fall back to its English key.
-RESOURCE_BUNDLE="$ROOT/.build/$CONFIGURATION/Until_Until.bundle"
+RESOURCE_BUNDLE="$BIN_DIR/Until_Until.bundle"
 if [[ -d "$RESOURCE_BUNDLE" ]]; then
   cp -R "$RESOURCE_BUNDLE" "$APP_DIR/Contents/Resources/Until_Until.bundle"
   # SwiftPM writes only CFBundleDevelopmentRegion into the bundle's Info.plist.
@@ -265,7 +267,7 @@ if [[ "$MAS" != "1" ]]; then
   # install name is @rpath/Sparkle.framework/..., and the executable's only rpath
   # is @loader_path (Contents/MacOS); add @loader_path/../Frameworks so the loader
   # finds the framework in the conventional Contents/Frameworks location.
-  SPARKLE_SRC="$ROOT/.build/$CONFIGURATION/Sparkle.framework"
+  SPARKLE_SRC="$BIN_DIR/Sparkle.framework"
   if [[ -d "$SPARKLE_SRC" ]]; then
     mkdir -p "$APP_DIR/Contents/Frameworks"
     cp -R "$SPARKLE_SRC" "$APP_DIR/Contents/Frameworks/Sparkle.framework"
