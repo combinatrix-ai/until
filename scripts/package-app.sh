@@ -19,9 +19,10 @@ CONFIGURATION="${CONFIGURATION:-debug}"
 APP_VERSION="${APP_VERSION:-0.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 MAS="${MAS:-0}"
+# UNIVERSAL=1 builds one binary for Apple Silicon and Intel (release.sh sets it).
+UNIVERSAL="${UNIVERSAL:-0}"
 APP_NAME="Until"
 APP_DIR="$ROOT/.build/$CONFIGURATION/$APP_NAME.app"
-EXECUTABLE="$ROOT/.build/$CONFIGURATION/Until"
 
 # The App Group's prefix must match the team that signs both bundles. Resolve
 # the identity before writing either Info.plist or the signing entitlements.
@@ -83,18 +84,24 @@ fi
 if [[ "$MAS" == "1" ]]; then
   build_args+=(--disable-default-traits)
 fi
+if [[ "$UNIVERSAL" == "1" ]]; then
+  build_args+=(--arch arm64 --arch x86_64)
+fi
 swift build "${build_args[@]}"
+# A multi-arch build writes its products somewhere else than a single-arch one
+# (and the location differs between SwiftPM build systems), so ask SwiftPM.
+BIN_DIR="$(swift build "${build_args[@]}" --show-bin-path)"
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/Until"
+cp "$BIN_DIR/Until" "$APP_DIR/Contents/MacOS/Until"
 
 # SwiftPM localized resources (en.lproj / ja.lproj) are compiled into
 # Until_Until.bundle. At runtime the app resolves them via
 # Localization.swift's `localizationBundle`, which looks in Contents/Resources
 # (the conventional, codesign-clean location). Copy the bundle there. Without
 # this, every localized string would silently fall back to its English key.
-RESOURCE_BUNDLE="$ROOT/.build/$CONFIGURATION/Until_Until.bundle"
+RESOURCE_BUNDLE="$BIN_DIR/Until_Until.bundle"
 if [[ -d "$RESOURCE_BUNDLE" ]]; then
   cp -R "$RESOURCE_BUNDLE" "$APP_DIR/Contents/Resources/Until_Until.bundle"
   # SwiftPM writes only CFBundleDevelopmentRegion into the bundle's Info.plist.
@@ -157,6 +164,13 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
       <key>CFBundleURLSchemes</key><array><string>until</string></array>
     </dict>
   </array>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>ja</string>
+  </array>
   <key>CFBundleShortVersionString</key>
   <string>${APP_VERSION}</string>
   <key>CFBundleVersion</key>
@@ -171,6 +185,10 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <false/>
   <key>NSUserNotificationAlertStyle</key>
   <string>alert</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>Until shows your upcoming events from the Calendar app in the menu bar. Nothing leaves your Mac.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Until shows your upcoming events from the Calendar app in the menu bar. Nothing leaves your Mac.</string>
   <key>UntilWidgetGroupIdentifier</key>
   <string>${WIDGET_GROUP_ID}</string>
   <key>GoogleOAuthClientID</key>
@@ -181,6 +199,17 @@ ${SPARKLE_PLIST_KEYS}
 </dict>
 </plist>
 PLIST
+
+# Localized Info.plist strings (the Calendar access prompt).
+mkdir -p "$APP_DIR/Contents/Resources/en.lproj" "$APP_DIR/Contents/Resources/ja.lproj"
+cat > "$APP_DIR/Contents/Resources/en.lproj/InfoPlist.strings" <<'STRINGS'
+"NSCalendarsUsageDescription" = "Until shows your upcoming events from the Calendar app in the menu bar. Nothing leaves your Mac.";
+"NSCalendarsFullAccessUsageDescription" = "Until shows your upcoming events from the Calendar app in the menu bar. Nothing leaves your Mac.";
+STRINGS
+cat > "$APP_DIR/Contents/Resources/ja.lproj/InfoPlist.strings" <<'STRINGS'
+"NSCalendarsUsageDescription" = "カレンダーAppの予定をメニューバーに表示するために使います。予定がこのMacの外に送られることはありません。";
+"NSCalendarsFullAccessUsageDescription" = "カレンダーAppの予定をメニューバーに表示するために使います。予定がこのMacの外に送られることはありません。";
+STRINGS
 
 # App icon. Generated once from scripts/make-icon.swift, then reused so dev
 # rebuilds stay fast; delete scripts/Until.icns to regenerate after a redesign.
@@ -203,7 +232,6 @@ widget_compile_args=(
   # when WidgetKit asks ExtensionFoundation to initialize the widget.
   -Xlinker -e -Xlinker _NSExtensionMain
   -swift-version 5
-  -target "$(uname -m)-apple-macos14.0"
   -module-cache-path "$ROOT/.build/widget-module-cache"
   -framework SwiftUI
   -framework WidgetKit
@@ -211,10 +239,22 @@ widget_compile_args=(
 if [[ "$CONFIGURATION" == "release" ]]; then
   widget_compile_args+=(-O)
 fi
-xcrun swiftc "${widget_compile_args[@]}" \
-  "$ROOT/Sources/Until/WidgetAgendaSnapshot.swift" \
-  "$ROOT/Sources/UntilWidget/UntilWidget.swift" \
-  -o "$WIDGET_DIR/Contents/MacOS/UntilWidget"
+widget_archs=("$(uname -m)")
+if [[ "$UNIVERSAL" == "1" ]]; then
+  widget_archs=(arm64 x86_64)
+fi
+widget_slices=()
+for arch in "${widget_archs[@]}"; do
+  slice="$ROOT/.build/widget-$arch/UntilWidget"
+  mkdir -p "$(dirname "$slice")"
+  xcrun swiftc "${widget_compile_args[@]}" \
+    -target "$arch-apple-macos14.0" \
+    "$ROOT/Sources/Until/WidgetAgendaSnapshot.swift" \
+    "$ROOT/Sources/UntilWidget/UntilWidget.swift" \
+    -o "$slice"
+  widget_slices+=("$slice")
+done
+lipo -create "${widget_slices[@]}" -output "$WIDGET_DIR/Contents/MacOS/UntilWidget"
 cp "$ROOT/Sources/UntilWidget/Info.plist" "$WIDGET_DIR/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$WIDGET_DIR/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$WIDGET_DIR/Contents/Info.plist"
@@ -227,7 +267,7 @@ if [[ "$MAS" != "1" ]]; then
   # install name is @rpath/Sparkle.framework/..., and the executable's only rpath
   # is @loader_path (Contents/MacOS); add @loader_path/../Frameworks so the loader
   # finds the framework in the conventional Contents/Frameworks location.
-  SPARKLE_SRC="$ROOT/.build/$CONFIGURATION/Sparkle.framework"
+  SPARKLE_SRC="$BIN_DIR/Sparkle.framework"
   if [[ -d "$SPARKLE_SRC" ]]; then
     mkdir -p "$APP_DIR/Contents/Frameworks"
     cp -R "$SPARKLE_SRC" "$APP_DIR/Contents/Frameworks/Sparkle.framework"
