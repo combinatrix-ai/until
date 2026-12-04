@@ -4,7 +4,7 @@ Release notes for each version are on
 [GitHub Releases](https://github.com/combinatrix-ai/until/releases). This file
 collects what is ready for the next one.
 
-## 1.2.0 (unreleased)
+## 1.2.0 — 2026-12-04
 
 ### New
 - **Calendars on this Mac.** Until can show everything the Calendar app
@@ -30,3 +30,9 @@ collects what is ready for the next one.
   Meeting. Zoom and Teams links can open in their desktop apps.
 - The menubar can show only the countdown, hiding the event title.
 - Until runs natively on Intel Macs as well as Apple Silicon.
+
+### Fixed
+- In the last seconds before an event starts, the menubar shows "now"
+  instead of "in now".
+- An event whose location is only a meeting link shows the service name
+  (Google Meet, Zoom, …) instead of the raw URL.
