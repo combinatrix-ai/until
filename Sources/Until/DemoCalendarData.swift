@@ -590,7 +590,7 @@ enum DemoCalendarData {
       attendees: normalizedAttendees(spec.attendees, accountEmail: spec.accountEmail),
       organizer: spec.accountEmail,
       selfResponse: spec.selfResponse,
-      isRecurring: spec.id == "product-sync",
+      seriesId: spec.id == "product-sync" ? spec.id : "",
       conferenceUrl: spec.conferenceUrl,
       notesUrl: spec.notesUrl,
       colorId: spec.colorId,

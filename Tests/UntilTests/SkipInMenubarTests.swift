@@ -77,7 +77,7 @@ final class SkipInMenubarTests: XCTestCase {
       "fresh::key::2": now.addingTimeInterval(3600) // still ongoing/upcoming -> kept
     ]
 
-    let purged = AppModel.purgingExpiredSkips(config, now: now)
+    let purged = AppModel.purgingExpiredMarks(config, now: now)
 
     XCTAssertNil(purged.skippedMenubarEvents["stale::key::1"])
     XCTAssertNotNil(purged.skippedMenubarEvents["fresh::key::2"])

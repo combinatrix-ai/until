@@ -91,8 +91,8 @@ final class RuleEngineTests: XCTestCase {
   }
 
   func testIsRecurring() {
-    let recurring = makeEvent(isRecurring: true)
-    let single = makeEvent(isRecurring: false)
+    let recurring = makeEvent(seriesId: "weekly")
+    let single = makeEvent(seriesId: "")
     XCTAssertTrue(RuleEngine.evaluate(.condition("isRecurring", "is_true"), event: recurring))
     XCTAssertTrue(RuleEngine.evaluate(.condition("isRecurring", "is_false"), event: single))
   }

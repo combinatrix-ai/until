@@ -11,6 +11,15 @@ enum StartAlertSchedule {
   struct Pending: Equatable {
     var event: CalendarEvent
     var fireDate: Date
+    var alert: Alert
+  }
+
+  /// How one meeting's alert looks.
+  struct Alert: Equatable {
+    var style: StartAlertStyle
+    var leadMinutes: Int
+    var isImportant: Bool
+    var playsSound: Bool
   }
 
   /// The user's start-alert settings.
@@ -18,6 +27,27 @@ enum StartAlertSchedule {
     var style: StartAlertStyle
     var leadMinutes: Int
     var videoOnly: Bool
+    /// `CalendarEvent.actionKey`s of the events marked Important.
+    var importantKeys: Set<String> = []
+    var importantLeadMinutes: Int = 5
+    var importantPlaysSound: Bool = true
+
+    var isActive: Bool { style != .off || !importantKeys.isEmpty }
+
+    /// Important events get a full-screen alert even when start alerts are
+    /// off or limited to video meetings.
+    func alert(for event: CalendarEvent) -> Alert? {
+      if importantKeys.contains(event.actionKey) {
+        return Alert(
+          style: .fullScreen,
+          leadMinutes: importantLeadMinutes,
+          isImportant: true,
+          playsSound: importantPlaysSound
+        )
+      }
+      guard style != .off, !videoOnly || !event.conferenceUrl.isEmpty else { return nil }
+      return Alert(style: style, leadMinutes: leadMinutes, isImportant: false, playsSound: false)
+    }
   }
 
   static func key(for event: CalendarEvent) -> String {
@@ -31,21 +61,21 @@ enum StartAlertSchedule {
     snoozed: [String: Date],
     now: Date
   ) -> Pending? {
-    let lead = TimeInterval(max(0, rules.leadMinutes)) * 60
-    return events
+    events
       .filter { event in
         !event.allDay
           && event.endDate > now
           && now < event.startDate.addingTimeInterval(lateGrace)
-          && (!rules.videoOnly || !event.conferenceUrl.isEmpty)
       }
       .compactMap { event -> Pending? in
+        guard let alert = rules.alert(for: event) else { return nil }
         let key = key(for: event)
         if let until = snoozed[key] {
-          return Pending(event: event, fireDate: until)
+          return Pending(event: event, fireDate: until, alert: alert)
         }
         guard !handled.contains(key) else { return nil }
-        return Pending(event: event, fireDate: event.startDate.addingTimeInterval(-lead))
+        let lead = TimeInterval(max(0, alert.leadMinutes)) * 60
+        return Pending(event: event, fireDate: event.startDate.addingTimeInterval(-lead), alert: alert)
       }
       .min { $0.fireDate < $1.fireDate }
   }
@@ -60,6 +90,7 @@ final class StartAlertController {
   private var handled: Set<String> = []
   private var snoozed: [String: Date] = [:]
   private var panels: [NSPanel] = []
+  private var soundTimer: Timer?
   private var shownKey: String?
   private var lastEvents: [CalendarEvent] = []
   private var lastRules: StartAlertSchedule.Rules?
@@ -72,7 +103,7 @@ final class StartAlertController {
     lastRules = rules
     timer?.invalidate()
     timer = nil
-    guard rules.style != .off else {
+    guard rules.isActive else {
       close()
       return
     }
@@ -87,7 +118,7 @@ final class StartAlertController {
       now: now
     ) else { return }
     if pending.fireDate <= now {
-      show(pending.event, style: rules.style)
+      show(pending.event, alert: pending.alert)
     } else {
       let timer = Timer(fire: pending.fireDate, interval: 0, repeats: false) { [weak self] _ in
         Task { @MainActor in self?.resync() }
@@ -97,10 +128,10 @@ final class StartAlertController {
     }
   }
 
-  /// Previews the alert for the given event right away (Settings' test button).
-  func preview(_ event: CalendarEvent, style: StartAlertStyle) {
+  /// Previews the alert for the given event right away (Settings' test buttons).
+  func preview(_ event: CalendarEvent, alert: StartAlertSchedule.Alert) {
     close()
-    show(event, style: style == .off ? .floating : style, isPreview: true)
+    show(event, alert: alert, isPreview: true)
   }
 
   private func resync() {
@@ -108,7 +139,7 @@ final class StartAlertController {
     sync(events: lastEvents, rules: lastRules)
   }
 
-  private func show(_ event: CalendarEvent, style: StartAlertStyle, isPreview: Bool = false) {
+  private func show(_ event: CalendarEvent, alert: StartAlertSchedule.Alert, isPreview: Bool = false) {
     let key = StartAlertSchedule.key(for: event)
     if !isPreview {
       snoozed.removeValue(forKey: key)
@@ -132,20 +163,35 @@ final class StartAlertController {
         self?.finish()
       }
     )
-    switch style {
+    switch alert.style {
     case .off:
       return
     case .floating:
       panels = [makeFloatingPanel(event: event, actions: actions)]
       panels.forEach { $0.orderFrontRegardless() }
     case .fullScreen:
-      panels = NSScreen.screens.map { makeFullScreenPanel(event: event, actions: actions, screen: $0) }
+      panels = NSScreen.screens.map {
+        makeFullScreenPanel(event: event, isImportant: alert.isImportant, actions: actions, screen: $0)
+      }
       NSApp.activate(ignoringOtherApps: true)
       panels.forEach { $0.orderFrontRegardless() }
       // The main display's panel takes the keyboard so Return joins and
       // Escape dismisses.
       panels.first?.makeKey()
     }
+    if alert.playsSound {
+      startSound()
+    }
+  }
+
+  /// Repeats until the alert is handled, so an Important meeting can't slip
+  /// by while the Mac is unattended.
+  private func startSound() {
+    let play = { NSSound(named: "Glass")?.play() }
+    _ = play()
+    let timer = Timer(timeInterval: 2, repeats: true) { _ in _ = play() }
+    RunLoop.main.add(timer, forMode: .common)
+    soundTimer = timer
   }
 
   private func finish() {
@@ -154,6 +200,8 @@ final class StartAlertController {
   }
 
   private func close() {
+    soundTimer?.invalidate()
+    soundTimer = nil
     panels.forEach { $0.orderOut(nil) }
     panels = []
     shownKey = nil
@@ -176,7 +224,12 @@ final class StartAlertController {
     return panel
   }
 
-  private func makeFullScreenPanel(event: CalendarEvent, actions: StartAlertActions, screen: NSScreen) -> NSPanel {
+  private func makeFullScreenPanel(
+    event: CalendarEvent,
+    isImportant: Bool,
+    actions: StartAlertActions,
+    screen: NSScreen
+  ) -> NSPanel {
     let panel = StartAlertPanel(
       contentRect: screen.frame,
       styleMask: [.borderless],
@@ -187,7 +240,9 @@ final class StartAlertController {
     panel.level = .screenSaver
     configure(panel)
     panel.setFrame(screen.frame, display: false)
-    panel.contentView = NSHostingView(rootView: StartAlertView(event: event, style: .fullScreen, actions: actions))
+    panel.contentView = NSHostingView(
+      rootView: StartAlertView(event: event, style: .fullScreen, isImportant: isImportant, actions: actions)
+    )
     return panel
   }
 
@@ -216,6 +271,7 @@ struct StartAlertActions {
 struct StartAlertView: View {
   var event: CalendarEvent
   var style: StartAlertStyle
+  var isImportant = false
   var actions: StartAlertActions
 
   var body: some View {
@@ -257,6 +313,11 @@ struct StartAlertView: View {
       let tint: Color = started ? .green : .accentColor
       VStack(alignment: style == .fullScreen ? .center : .leading, spacing: Theme.Spacing.xs) {
         HStack(alignment: .firstTextBaseline) {
+          if isImportant {
+            Label(loc("Important"), systemImage: "star.fill")
+              .font(.caption.weight(.bold))
+              .foregroundStyle(Color.orange)
+          }
           Text(kicker(now: context.date))
             .font(.caption.weight(.bold))
             .foregroundStyle(tint)

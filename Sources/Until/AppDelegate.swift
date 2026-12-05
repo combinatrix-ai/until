@@ -468,9 +468,11 @@ func clock(_ date: Date) -> String {
 /// column). Sizing to the real content avoids a fixed width that leaves dead
 /// space between the time and the event title in 24-hour locales.
 func clockColumnWidth() -> CGFloat {
-  let font = NSFont.monospacedSystemFont(
+  // Bold covers the emphasized labels; measuring the AM/PM at full size
+  // leaves a little slack where the label shrinks it.
+  let font = NSFont.monospacedDigitSystemFont(
     ofSize: NSFont.preferredFont(forTextStyle: .caption1).pointSize,
-    weight: .regular)
+    weight: .bold)
   // A morning and an evening time so the widest AM/PM form is covered, plus the
   // all-day label which renders in the same column.
   var candidates = [loc("all-day")]

@@ -275,15 +275,6 @@ struct PanelView: View {
 
   private func footer(now: Date) -> some View {
     HStack(spacing: Theme.Spacing.sm) {
-      IconButton(systemImage: "power") {
-        showQuitConfirm = true
-      }
-      .help(loc("Quit Until"))
-      .confirmationDialog(loc("Quit Until?"), isPresented: $showQuitConfirm) {
-        Button(loc("Quit"), role: .destructive) { NSApp.terminate(nil) }
-        Button(loc("Cancel"), role: .cancel) {}
-      }
-
       // Today's shape when there is one; the sync time moves to the tooltip.
       let summary = AppModel.daySummary(timed: model.state.events, day: now, now: now)
       Text(summary?.text ?? statusText(now: now))
@@ -301,6 +292,15 @@ struct PanelView: View {
 
       IconButton(systemImage: "gearshape", action: openSettings)
         .help(loc("Preferences"))
+
+      IconButton(systemImage: "power") {
+        showQuitConfirm = true
+      }
+      .help(loc("Quit Until"))
+      .confirmationDialog(loc("Quit Until?"), isPresented: $showQuitConfirm) {
+        Button(loc("Quit"), role: .destructive) { NSApp.terminate(nil) }
+        Button(loc("Cancel"), role: .cancel) {}
+      }
     }
     .padding(.horizontal, Theme.Spacing.md)
     .padding(.vertical, Theme.Spacing.sm)
@@ -491,12 +491,22 @@ private struct TimelineDayHeader: View {
   var now: Date
 
   var body: some View {
-    Text(dayHeader(day, now: now))
-      .font(.caption.weight(.bold))
-      .foregroundStyle(.secondary)
-      .padding(.horizontal, Theme.Spacing.lg)
-      .padding(.top, Theme.Spacing.md)
-      .padding(.bottom, Theme.Spacing.xs)
+    let header = dayHeader(day, now: now)
+    HStack(alignment: .firstTextBaseline) {
+      Text(header)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.primary)
+      Spacer(minLength: Theme.Spacing.sm)
+      // Other days already name their date in the header.
+      if header == loc("Today") || header == loc("Tomorrow") {
+        Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+    }
+    .padding(.horizontal, Theme.Spacing.lg)
+    .padding(.top, Theme.Spacing.md)
+    .padding(.bottom, Theme.Spacing.xs)
   }
 }
 
@@ -505,9 +515,18 @@ private struct TimelineTimeLabel: View {
   var color: Color = .secondary
   var weight: Font.Weight = .regular
 
+  /// Shrinks a trailing AM/PM so the digits carry the time.
+  private var styledLabel: Text {
+    guard let space = label.lastIndex(of: " "),
+          !label[label.index(after: space)...].contains(where: \.isNumber)
+    else { return Text(label) }
+    return Text(label[..<space]) + Text(label[space...]).font(.caption2.weight(weight))
+  }
+
   var body: some View {
-    Text(label)
-      .font(.system(.caption2, design: .monospaced).weight(weight))
+    styledLabel
+      .font(.caption.weight(weight))
+      .monospacedDigit()
       .foregroundStyle(color)
       .lineLimit(1)
       .fixedSize(horizontal: true, vertical: false)
@@ -579,17 +598,16 @@ private struct NowLineRow: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      TimelineTimeLabel(label: clock(now), color: .green, weight: .bold)
+      TimelineTimeLabel(label: clock(now), color: .red, weight: .semibold)
       ZStack(alignment: .leading) {
         Rectangle()
-          .fill(Color.green)
-          .frame(height: 2)
+          .fill(Color.red)
+          .frame(height: 1)
           .frame(maxWidth: .infinity)
-          .clipShape(Capsule())
         Circle()
-          .fill(Color.green)
-          .frame(width: 8, height: 8)
-          .offset(x: 7)
+          .fill(Color.red)
+          .frame(width: 7, height: 7)
+          .offset(x: 7.5)
       }
       .frame(maxWidth: .infinity)
       .frame(height: 12)
@@ -607,18 +625,13 @@ private struct FreeGapRow: View {
     HStack(spacing: 0) {
       TimelineTimeLabel(label: "")
       Color.clear.frame(width: 22, height: 30)
-      HStack(spacing: Theme.Spacing.sm) {
-        Text(loc("%dm free", gap.durationMinutes))
-          .fontWeight(.medium)
-        Text("\(clock(gap.from))–\(clock(gap.until))")
-          .foregroundStyle(.tertiary)
-      }
-      .font(.caption2)
-      .foregroundStyle(.secondary)
-      .lineLimit(1)
-      .fixedSize(horizontal: true, vertical: false)
-      .padding(.leading, Theme.Spacing.sm)
-      .accessibilityElement(children: .combine)
+      Text(loc("%dm free", gap.durationMinutes))
+        .help("\(clock(gap.from))–\(clock(gap.until))")
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.leading, Theme.Spacing.sm)
     }
     .padding(.horizontal, Theme.Spacing.lg)
     .padding(.vertical, Theme.Spacing.xs)
@@ -786,9 +799,14 @@ private struct HeroTimelineRow: View {
           HeroProgressBar(fraction: progressFraction)
         }
 
-        Text(event.title)
-          .font(.system(size: 15, weight: .bold))
-          .lineLimit(2)
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
+          if model.importance(of: event) != nil {
+            ImportantStar()
+          }
+          Text(event.title)
+            .font(.system(size: 15, weight: .semibold))
+            .lineLimit(2)
+        }
 
         // The ellipsis needs a home even when the metadata line is empty.
         if !metadataLine.isEmpty || !hasAttachedActions {
@@ -835,7 +853,7 @@ private struct HeroTimelineRow: View {
         }
 
         if model.isExpanded(dayEvent) {
-          EventDetailView(event: event)
+          EventDetailView(event: event, importantNote: importantNote(for: event, model: model))
             .transition(
               .asymmetric(
                 insertion: .opacity.animation(.easeInOut(duration: 0.12).delay(0.15)),
@@ -1065,7 +1083,8 @@ private func eventActionMenu(
   let actionSet = EventActionSet.make(
     event: event,
     noteURL: model.noteURL(for: event),
-    isSkipped: model.isSkippedInMenubar(event)
+    isSkipped: model.isSkippedInMenubar(event),
+    importance: model.importance(of: event)
   )
   let context = EventActionMenuContext(
     event: event,
@@ -1075,19 +1094,21 @@ private func eventActionMenu(
   )
 
   if !actionSet.attached.isEmpty {
-    eventActionSection(
-      title: loc("Already attached"),
-      items: actionSet.attached,
-      context: context
-    )
+    Section {
+      eventActionMenuItems(items: actionSet.attached, context: context)
+    }
   }
 
   if !actionSet.addable.isEmpty {
-    eventActionSection(
-      title: loc("Add more"),
-      items: actionSet.addable,
-      context: context
-    )
+    Section {
+      eventActionMenuItems(items: actionSet.addable, context: context)
+    }
+  }
+
+  if let importance = actionSet.importance {
+    Section {
+      eventImportanceMenuItem(importance, context: context)
+    }
   }
 
   eventCommonActionSection(
@@ -1098,18 +1119,34 @@ private func eventActionMenu(
 
 @MainActor
 @ViewBuilder
-private func eventActionSection(
-  title: String,
-  items: [EventActionSet.Item],
+private func eventImportanceMenuItem(
+  _ item: EventActionSet.Item,
   context: EventActionMenuContext
 ) -> some View {
-  Section {
-    eventActionMenuItems(
-      items: items,
-      context: context
-    )
-  } header: {
-    Text(title)
+  let event = context.event
+  let model = context.model
+  if item == .unmarkImportant {
+    Button {
+      model.unmarkImportant(event)
+    } label: {
+      Label(
+        model.importance(of: event) == .series ? loc("Unmark Important (series)") : loc("Unmark Important"),
+        systemImage: "star.slash"
+      )
+    }
+  } else if event.isRecurring {
+    Menu {
+      Button(loc("Every event in the series")) { model.markImportant(event, scope: .series) }
+      Button(loc("This event only")) { model.markImportant(event, scope: .event) }
+    } label: {
+      Label(loc("Mark as Important"), systemImage: "star")
+    }
+  } else {
+    Button {
+      model.markImportant(event, scope: .event)
+    } label: {
+      Label(loc("Mark as Important"), systemImage: "star")
+    }
   }
 }
 
@@ -1156,6 +1193,8 @@ private func eventActionMenuItem(
     eventAddableActionMenuItem(item, context: context)
   case .copyDetails, .openInCalendar, .skipInMenubar, .showInMenubar:
     eventCommonActionMenuItem(item, context: context)
+  case .markImportant, .unmarkImportant:
+    eventImportanceMenuItem(item, context: context)
   }
 }
 
@@ -1357,7 +1396,8 @@ struct EventRow: View {
         if model.isExpanded(dayEvent) {
           TimelineEventDetail(
             event: event,
-            calendarName: model.calendars.first { $0.id == event.calendar.id }?.name ?? ""
+            calendarName: model.calendars.first { $0.id == event.calendar.id }?.name ?? "",
+            importantNote: importantNote(for: event, model: model)
           )
             .padding(.bottom, Theme.Spacing.sm)
             .transition(.opacity.combined(with: .move(edge: .top)))
@@ -1398,10 +1438,12 @@ struct EventRow: View {
     HStack(alignment: .top, spacing: Theme.Spacing.sm) {
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: Theme.Spacing.xs) {
+          if model.importance(of: event) != nil {
+            ImportantStar()
+          }
           Text(event.title)
-            .font((isNowEmphasized || isNext) ? .body.weight(.bold) : .body)
+            .font((isNowEmphasized || isNext) ? .body.weight(.semibold) : .body.weight(.medium))
             .lineLimit(2)
-            .strikethrough(isPast, color: .secondary)
           if isNowEmphasized {
             StateChip(label: loc("NOW"), color: .green)
           }
@@ -1531,6 +1573,7 @@ private struct TimelineGutterRow<Content: View>: View {
 private struct TimelineEventDetail: View {
   var event: CalendarEvent
   var calendarName: String
+  var importantNote: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: TimelineRowMetrics.groupGap) {
@@ -1581,6 +1624,13 @@ private struct TimelineEventDetail: View {
                 .truncationMode(.tail)
             }
           }
+        }
+      }
+
+      if let importantNote {
+        TimelineGutterRow(systemImage: "star.fill", accessibilityLabel: loc("Important"), iconColor: .orange) {
+          Text(importantNote)
+            .foregroundStyle(Color.orange)
         }
       }
     }
@@ -1688,7 +1738,35 @@ func heroMetadataParts(for event: CalendarEvent) -> [String] {
     parts.append(provider.label)
   }
 
+  // A count rather than names: the names are in the expanded detail.
+  switch event.otherAttendees.count {
+  case 0: break
+  case 1: parts.append(loc("1 guest"))
+  case let count: parts.append(loc("%d guests", count))
+  }
+
   return parts
+}
+
+private struct ImportantStar: View {
+  var body: some View {
+    Image(systemName: "star.fill")
+      .font(.caption)
+      .foregroundStyle(Color.orange)
+      .accessibilityLabel(loc("Important"))
+  }
+}
+
+@MainActor
+private func importantNote(for event: CalendarEvent, model: AppModel) -> String? {
+  switch model.importance(of: event) {
+  case .series:
+    return loc("Important series · full-screen alert %d min before", model.config.importantAlertLeadMinutes)
+  case .event:
+    return loc("Important · full-screen alert %d min before", model.config.importantAlertLeadMinutes)
+  case nil:
+    return nil
+  }
 }
 
 /// Small inline caption chip marking an event as hidden from the menubar
@@ -1765,6 +1843,7 @@ private struct EventActionConfirmationDialogs: ViewModifier {
 /// timeline rows use `TimelineEventDetail` instead.
 private struct EventDetailView: View {
   var event: CalendarEvent
+  var importantNote: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -1797,6 +1876,12 @@ private struct EventDetailView: View {
             }
           }
         }
+      }
+
+      if let importantNote {
+        Label(importantNote, systemImage: "star.fill")
+          .font(.caption)
+          .foregroundStyle(Color.orange)
       }
     }
     .padding(.vertical, Theme.Spacing.xs)
@@ -2474,6 +2559,27 @@ struct SettingsView: View {
           Label(loc("Preview alert"), systemImage: "rectangle.inset.topright.filled")
         }
         .disabled(startAlertStyle.wrappedValue == .off)
+        Spacer()
+      }
+      Divider()
+      stepperRow(
+        loc("Important events"),
+        subtitle: loc("Always full screen, whatever the start alert is set to"),
+        value: $draft.importantAlertLeadMinutes, range: 0...15, step: 1, unit: loc("min before")
+      )
+      Divider()
+      SettingRow(loc("Play sound until dismissed"), subtitle: nil) {
+        Toggle("", isOn: $draft.importantAlertPlaysSound)
+          .labelsHidden()
+      }
+      Divider()
+      HStack {
+        Button {
+          model.saveConfig(draft)
+          model.previewImportantAlert()
+        } label: {
+          Label(loc("Preview Important alert"), systemImage: "star")
+        }
         Spacer()
       }
     }

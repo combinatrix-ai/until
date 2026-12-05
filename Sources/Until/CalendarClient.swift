@@ -138,7 +138,7 @@ final class CalendarClient {
       attendees: attendees,
       organizer: raw.organizer?.email ?? "",
       selfResponse: selfAttendee?.responseStatus ?? "none",
-      isRecurring: raw.recurringEventId != nil,
+      seriesId: raw.recurringEventId ?? "",
       conferenceUrl: conference,
       notesUrl: noteURL ?? "",
       colorId: raw.colorId ?? "",
