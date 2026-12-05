@@ -1923,7 +1923,8 @@ private func attendeeResponseLabel(_ status: String) -> String {
 
 /// Renders an event description (Google delivers HTML) as attributed text at
 /// the detail size, tinting links with the accent color.
-private func descriptionAttributedString(_ html: String) -> AttributedString {
+private func descriptionAttributedString(_ description: String) -> AttributedString {
+  let html = descriptionHTML(description)
   let styled = "<span style=\"font-family: -apple-system; font-size: 11px;\">\(html)</span>"
   guard let data = styled.data(using: .utf8),
         let nsAttr = try? NSAttributedString(
@@ -1936,12 +1937,32 @@ private func descriptionAttributedString(_ html: String) -> AttributedString {
         ),
         var attr = try? AttributedString(nsAttr, including: \.appKit)
   else {
-    return AttributedString(html)
+    return AttributedString(description)
   }
   for run in attr.runs where run.link != nil {
     attr[run.range].foregroundColor = NSColor.controlAccentColor
   }
   return attr
+}
+
+/// Descriptions arrive as HTML from Google but as plain text from Mac
+/// calendars, and Google keeps plain text for events created elsewhere. HTML
+/// collapses newlines, so text that does not break its own lines with tags
+/// gets them as `<br>`; a tag-free description is escaped first.
+func descriptionHTML(_ description: String) -> String {
+  let breaksLinesWithTags = description.range(
+    of: "<(br|p|div|li|tr|h[1-6])\\b",
+    options: [.regularExpression, .caseInsensitive]
+  ) != nil
+  if breaksLinesWithTags { return description }
+  let hasTags = description.range(of: "<[a-zA-Z/][^>]*>", options: .regularExpression) != nil
+  let text = hasTags ? description : description
+    .replacingOccurrences(of: "&", with: "&amp;")
+    .replacingOccurrences(of: "<", with: "&lt;")
+    .replacingOccurrences(of: ">", with: "&gt;")
+  return text
+    .replacingOccurrences(of: "\r\n", with: "\n")
+    .replacingOccurrences(of: "\n", with: "<br>")
 }
 
 private enum EventCopyFormatters {

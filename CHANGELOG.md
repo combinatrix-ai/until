@@ -20,6 +20,9 @@ collects what is ready for the next one.
 - Event menus drop the "Already attached" and "Add more" headings.
 - Quit moves to the right end of the popover footer.
 
+### Fixed
+- Event descriptions written as plain text keep their line breaks.
+
 ## 1.2.0 — 2026-12-04
 
 ### New
