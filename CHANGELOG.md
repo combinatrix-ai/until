@@ -4,7 +4,7 @@ Release notes for each version are on
 [GitHub Releases](https://github.com/combinatrix-ai/until/releases). This file
 collects what is ready for the next one.
 
-## Unreleased
+## 1.3.0 — 2026-12-05
 
 ### New
 - **Important events.** Mark an event, or every event in a recurring series,
