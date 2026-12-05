@@ -261,7 +261,7 @@ extension DemoFixture {
       attendees: attendees,
       organizer: definition.account,
       selfResponse: event.selfResponse ?? "accepted",
-      isRecurring: event.isRecurring ?? false,
+      seriesId: event.isRecurring == true ? event.id : "",
       conferenceUrl: event.conferenceUrl ?? "",
       notesUrl: event.notesUrl ?? "",
       colorId: event.colorId ?? "9",

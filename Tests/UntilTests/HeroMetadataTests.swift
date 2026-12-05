@@ -34,4 +34,23 @@ final class HeroMetadataTests: XCTestCase {
 
     XCTAssertEqual(heroMetadataParts(for: event).count, 1)
   }
+
+  func testHeroMetadataCountsOtherGuestsButNotYouOrRooms() {
+    let event = makeEvent(attendees: [
+      Attendee(email: "me@example.test", name: "", responseStatus: "accepted", selfUser: true, resource: false),
+      Attendee(email: "a@example.test", name: "A", responseStatus: "accepted", selfUser: false, resource: false),
+      Attendee(email: "b@example.test", name: "B", responseStatus: "tentative", selfUser: false, resource: false),
+      Attendee(email: "room@example.test", name: "Room", responseStatus: "accepted", selfUser: false, resource: true)
+    ])
+
+    XCTAssertEqual(heroMetadataParts(for: event).last, loc("%d guests", 2))
+  }
+
+  func testHeroMetadataSaysOneGuestInTheSingular() {
+    let event = makeEvent(attendees: [
+      Attendee(email: "a@example.test", name: "A", responseStatus: "accepted", selfUser: false, resource: false)
+    ])
+
+    XCTAssertEqual(heroMetadataParts(for: event).last, loc("1 guest"))
+  }
 }

@@ -50,7 +50,8 @@ struct CalendarEvent: Identifiable, Hashable {
   var attendees: [Attendee]
   var organizer: String
   var selfResponse: String
-  var isRecurring: Bool
+  /// Shared by every occurrence of a recurring event; empty for a one-off.
+  var seriesId: String
   var conferenceUrl: String
   var notesUrl: String
   var colorId: String
@@ -66,6 +67,13 @@ struct CalendarEvent: Identifiable, Hashable {
   var endDate: Date
 
   var actionKey: String { "\(account.email)::\(calendar.googleId)::\(id)" }
+
+  var isRecurring: Bool { !seriesId.isEmpty }
+
+  /// Names the whole series, so marking it covers occurrences not yet fetched.
+  var seriesKey: String? {
+    isRecurring ? "\(account.email)::\(calendar.googleId)::series::\(seriesId)" : nil
+  }
 
   var source: EventSource { calendar.source }
 
@@ -88,7 +96,7 @@ struct CalendarEvent: Identifiable, Hashable {
     attendees: [Attendee],
     organizer: String,
     selfResponse: String,
-    isRecurring: Bool,
+    seriesId: String,
     conferenceUrl: String,
     notesUrl: String,
     colorId: String,
@@ -114,7 +122,7 @@ struct CalendarEvent: Identifiable, Hashable {
     self.attendees = attendees
     self.organizer = organizer
     self.selfResponse = selfResponse
-    self.isRecurring = isRecurring
+    self.seriesId = seriesId
     self.conferenceUrl = conferenceUrl
     self.notesUrl = notesUrl
     self.colorId = colorId
@@ -141,13 +149,24 @@ struct EventActionSet: Equatable {
     case openInCalendar
     case skipInMenubar
     case showInMenubar
+    case markImportant
+    case unmarkImportant
   }
 
   var attached: [Item]
   var addable: [Item]
+  /// Its own section so the mark reads apart from both attachments and the
+  /// menubar toggle.
+  var importance: Item?
   var common: [Item]
 
-  static func make(event: CalendarEvent, noteURL: String?, isSkipped: Bool) -> EventActionSet {
+  static func make(
+    event: CalendarEvent,
+    noteURL: String?,
+    isSkipped: Bool,
+    importance: ImportanceScope? = nil,
+    now: Date = Date()
+  ) -> EventActionSet {
     let hasConference = !event.conferenceUrl.isEmpty
     let hasNotes = !(noteURL ?? "").isEmpty
 
@@ -171,9 +190,15 @@ struct EventActionSet: Equatable {
       }
     }
 
+    // An all-day or ended event has no start left to alert for.
+    let importanceItem: Item? = importance != nil
+      ? .unmarkImportant
+      : (!event.allDay && event.endDate > now ? .markImportant : nil)
+
     return EventActionSet(
       attached: attached,
       addable: addable,
+      importance: importanceItem,
       common: [.copyDetails, .openInCalendar, isSkipped ? .showInMenubar : .skipInMenubar]
     )
   }
@@ -565,6 +590,16 @@ struct AppConfig: Codable, Hashable {
   /// Show the event title next to the countdown. Off keeps only the time,
   /// which is handy while presenting.
   var menubarShowsTitle: Bool
+  /// Events marked Important, keyed by `CalendarEvent.actionKey`. The value is
+  /// the event's `endDate` so ended marks can be purged like skips.
+  var importantEvents: [String: Date]
+  /// Recurring series marked Important, keyed by `CalendarEvent.seriesKey`.
+  /// A series has no end date, so these stay until the user unmarks them.
+  var importantSeries: Set<String>
+  /// Important events always get a full-screen start alert, whatever the
+  /// start-alert style says.
+  var importantAlertLeadMinutes: Int
+  var importantAlertPlaysSound: Bool
 
   // Google OAuth client credentials, injected at build/package time rather than
   // committed to source. Packaged builds read them from Info.plist (written by
@@ -659,7 +694,11 @@ struct AppConfig: Codable, Hashable {
     startAlertStyle: StartAlertStyle.off.rawValue,
     startAlertLeadMinutes: 1,
     startAlertVideoOnly: true,
-    menubarShowsTitle: true
+    menubarShowsTitle: true,
+    importantEvents: [:],
+    importantSeries: [],
+    importantAlertLeadMinutes: 5,
+    importantAlertPlaysSound: true
   )
 
   enum CodingKeys: String, CodingKey {
@@ -680,6 +719,7 @@ struct AppConfig: Codable, Hashable {
     case openMeetingsInApps
     case startAlertStyle, startAlertLeadMinutes, startAlertVideoOnly
     case menubarShowsTitle
+    case importantEvents, importantSeries, importantAlertLeadMinutes, importantAlertPlaysSound
   }
 
   enum OAuthKeys: String, CodingKey {
@@ -716,7 +756,11 @@ struct AppConfig: Codable, Hashable {
     startAlertStyle: String = StartAlertStyle.off.rawValue,
     startAlertLeadMinutes: Int = 1,
     startAlertVideoOnly: Bool = true,
-    menubarShowsTitle: Bool = true
+    menubarShowsTitle: Bool = true,
+    importantEvents: [String: Date] = [:],
+    importantSeries: Set<String> = [],
+    importantAlertLeadMinutes: Int = 5,
+    importantAlertPlaysSound: Bool = true
   ) {
     self.oauthClientId = oauthClientId
     self.oauthClientSecret = oauthClientSecret
@@ -748,6 +792,10 @@ struct AppConfig: Codable, Hashable {
     self.startAlertLeadMinutes = startAlertLeadMinutes
     self.startAlertVideoOnly = startAlertVideoOnly
     self.menubarShowsTitle = menubarShowsTitle
+    self.importantEvents = importantEvents
+    self.importantSeries = importantSeries
+    self.importantAlertLeadMinutes = importantAlertLeadMinutes
+    self.importantAlertPlaysSound = importantAlertPlaysSound
   }
 
   init(from decoder: Decoder) throws {
@@ -799,6 +847,24 @@ struct AppConfig: Codable, Hashable {
     startAlertLeadMinutes = try container.decode(.startAlertLeadMinutes, or: \.startAlertLeadMinutes)
     startAlertVideoOnly = try container.decode(.startAlertVideoOnly, or: \.startAlertVideoOnly)
     menubarShowsTitle = try container.decode(.menubarShowsTitle, or: \.menubarShowsTitle)
+    (importantEvents, importantSeries) = try Self.decodedImportantMarks(from: container)
+    (importantAlertLeadMinutes, importantAlertPlaysSound) = try Self.decodedImportantAlert(from: container)
+  }
+
+  private static func decodedImportantMarks(
+    from container: KeyedDecodingContainer<CodingKeys>
+  ) throws -> ([String: Date], Set<String>) {
+    (
+      try container.decode(.importantEvents, or: \.importantEvents),
+      try container.decode(.importantSeries, or: \.importantSeries)
+    )
+  }
+
+  private static func decodedImportantAlert(from container: KeyedDecodingContainer<CodingKeys>) throws -> (Int, Bool) {
+    (
+      try container.decode(.importantAlertLeadMinutes, or: \.importantAlertLeadMinutes),
+      try container.decode(.importantAlertPlaysSound, or: \.importantAlertPlaysSound)
+    )
   }
 
   func encode(to encoder: Encoder) throws {
@@ -836,6 +902,10 @@ struct AppConfig: Codable, Hashable {
     try container.encode(startAlertLeadMinutes, forKey: .startAlertLeadMinutes)
     try container.encode(startAlertVideoOnly, forKey: .startAlertVideoOnly)
     try container.encode(menubarShowsTitle, forKey: .menubarShowsTitle)
+    try container.encode(importantEvents, forKey: .importantEvents)
+    try container.encode(importantSeries, forKey: .importantSeries)
+    try container.encode(importantAlertLeadMinutes, forKey: .importantAlertLeadMinutes)
+    try container.encode(importantAlertPlaysSound, forKey: .importantAlertPlaysSound)
   }
 }
 
@@ -883,5 +953,39 @@ extension ISO8601DateFormatter {
 
   func date(fromAnyInternetDate string: String) -> Date? {
     date(from: string) ?? ISO8601DateFormatter.fallback.date(from: string)
+  }
+}
+
+/// How far an Important mark reaches: one occurrence, or every occurrence of
+/// a recurring series.
+enum ImportanceScope: Equatable {
+  case event
+  case series
+}
+
+extension AppConfig {
+  func importance(of event: CalendarEvent) -> ImportanceScope? {
+    if let seriesKey = event.seriesKey, importantSeries.contains(seriesKey) { return .series }
+    return importantEvents[event.actionKey] == nil ? nil : .event
+  }
+
+  /// A series mark needs a series; for a one-off event it marks the event.
+  func markingImportant(_ event: CalendarEvent, scope: ImportanceScope) -> AppConfig {
+    var next = self
+    if scope == .series, let seriesKey = event.seriesKey {
+      next.importantSeries.insert(seriesKey)
+    } else {
+      next.importantEvents[event.actionKey] = event.endDate
+    }
+    return next
+  }
+
+  func unmarkingImportant(_ event: CalendarEvent) -> AppConfig {
+    var next = self
+    next.importantEvents.removeValue(forKey: event.actionKey)
+    if let seriesKey = event.seriesKey {
+      next.importantSeries.remove(seriesKey)
+    }
+    return next
   }
 }

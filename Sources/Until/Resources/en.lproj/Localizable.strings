@@ -81,8 +81,6 @@
 "Create meeting notes" = "Create meeting notes";
 "Open meeting notes" = "Open meeting notes";
 "Add Google Meet" = "Add Google Meet";
-"Already attached" = "Already attached";
-"Add more" = "Add more";
 "More actions" = "More actions";
 "Copy meeting link" = "Copy meeting link";
 "Skip in menubar" = "Skip in menubar";
@@ -387,3 +385,19 @@
 "%d events" = "%d events";
 "%@ booked" = "%@ booked";
 "longest free %@" = "longest free %@";
+
+/* Important events */
+"Important" = "Important";
+"Mark as Important" = "Mark as Important";
+"Unmark Important" = "Unmark Important";
+"Unmark Important (series)" = "Unmark Important (series)";
+"Every event in the series" = "Every event in the series";
+"This event only" = "This event only";
+"Important · full-screen alert %d min before" = "Important · full-screen alert %d min before";
+"Important series · full-screen alert %d min before" = "Important series · full-screen alert %d min before";
+"Important events" = "Important events";
+"Always full screen, whatever the start alert is set to" = "Always full screen, whatever the start alert is set to";
+"Play sound until dismissed" = "Play sound until dismissed";
+"Preview Important alert" = "Preview Important alert";
+"1 guest" = "1 guest";
+"%d guests" = "%d guests";

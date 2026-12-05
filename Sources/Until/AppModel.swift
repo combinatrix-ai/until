@@ -242,33 +242,49 @@ final class AppModel: ObservableObject {
   func skipInMenubar(_ event: CalendarEvent) {
     var next = config
     next.skippedMenubarEvents[event.actionKey] = event.endDate
-    config = AppModel.purgingExpiredSkips(next)
-    if !isDemo {
-      persistConfig()
-    }
-    reapplyFilter()
+    updateMarks(next)
   }
 
   /// Restores `event` to menubar consideration.
   func unskipInMenubar(_ event: CalendarEvent) {
     var next = config
     next.skippedMenubarEvents.removeValue(forKey: event.actionKey)
-    config = AppModel.purgingExpiredSkips(next)
-    if !isDemo {
-      persistConfig()
-    }
-    reapplyFilter()
+    updateMarks(next)
   }
 
   func isSkippedInMenubar(_ event: CalendarEvent) -> Bool {
     config.skippedMenubarEvents[event.actionKey] != nil
   }
 
-  /// Drops skip entries whose recorded event end date has already passed, so
-  /// config.json doesn't accumulate stale keys for events that are long over.
-  static func purgingExpiredSkips(_ config: AppConfig, now: Date = Date()) -> AppConfig {
+  func importance(of event: CalendarEvent) -> ImportanceScope? {
+    config.importance(of: event)
+  }
+
+  func markImportant(_ event: CalendarEvent, scope: ImportanceScope) {
+    updateMarks(config.markingImportant(event, scope: scope))
+  }
+
+  func unmarkImportant(_ event: CalendarEvent) {
+    updateMarks(config.unmarkingImportant(event))
+  }
+
+  /// Skips and Important marks only change local state, so they reapply the
+  /// filter instead of going through `saveConfig`'s refetch.
+  private func updateMarks(_ next: AppConfig) {
+    config = AppModel.purgingExpiredMarks(next)
+    if !isDemo {
+      persistConfig()
+    }
+    reapplyFilter()
+  }
+
+  /// Drops skip and Important entries whose recorded event end date has
+  /// already passed, so config.json doesn't accumulate keys for events that
+  /// are long over.
+  static func purgingExpiredMarks(_ config: AppConfig, now: Date = Date()) -> AppConfig {
     var next = config
     next.skippedMenubarEvents = next.skippedMenubarEvents.filter { $0.value > now }
+    next.importantEvents = next.importantEvents.filter { $0.value > now }
     return next
   }
 
@@ -695,12 +711,35 @@ final class AppModel: ObservableObject {
   /// Shows the start alert for the next meeting right away so the chosen
   /// style can be seen without waiting for a real meeting.
   func previewStartAlert() {
+    let style = StartAlertStyle(rawValue: config.startAlertStyle) ?? .off
+    previewAlert(
+      StartAlertSchedule.Alert(
+        style: style == .off ? .floating : style,
+        leadMinutes: config.startAlertLeadMinutes,
+        isImportant: false,
+        playsSound: false
+      )
+    )
+  }
+
+  func previewImportantAlert() {
+    previewAlert(
+      StartAlertSchedule.Alert(
+        style: .fullScreen,
+        leadMinutes: config.importantAlertLeadMinutes,
+        isImportant: true,
+        playsSound: config.importantAlertPlaysSound
+      )
+    )
+  }
+
+  private func previewAlert(_ alert: StartAlertSchedule.Alert) {
     let now = Date()
     let sample = state.events.first { $0.endDate > now && !$0.conferenceUrl.isEmpty }
       ?? state.events.first { $0.endDate > now }
       ?? DemoCalendarData.events(now: now, selectedIds: [], scenario: .upcoming).first { !$0.allDay }
     guard let sample else { return }
-    startAlerts.preview(sample, style: StartAlertStyle(rawValue: config.startAlertStyle) ?? .floating)
+    startAlerts.preview(sample, alert: alert)
   }
 
   /// The meeting the join shortcut opens: the menubar's meeting when it has a
@@ -1003,7 +1042,10 @@ final class AppModel: ObservableObject {
       rules: StartAlertSchedule.Rules(
         style: StartAlertStyle(rawValue: config.startAlertStyle) ?? .off,
         leadMinutes: config.startAlertLeadMinutes,
-        videoOnly: config.startAlertVideoOnly
+        videoOnly: config.startAlertVideoOnly,
+        importantKeys: Set(activeEvents.filter { config.importance(of: $0) != nil }.map(\.actionKey)),
+        importantLeadMinutes: config.importantAlertLeadMinutes,
+        importantPlaysSound: config.importantAlertPlaysSound
       )
     )
     let notificationEvents = config.notifyVideoOnly
@@ -1373,7 +1415,7 @@ final class AppModel: ObservableObject {
     // cleans up stale skip entries even if the user hasn't skipped/unskipped
     // anything recently; `skipInMenubar`/`unskipInMenubar` purge on every
     // mutation for the common case.
-    next = AppModel.purgingExpiredSkips(next)
+    next = AppModel.purgingExpiredMarks(next)
     return next
   }
 

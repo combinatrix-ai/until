@@ -4,6 +4,25 @@ Release notes for each version are on
 [GitHub Releases](https://github.com/combinatrix-ai/until/releases). This file
 collects what is ready for the next one.
 
+## Unreleased
+
+### New
+- **Important events.** Mark an event, or every event in a recurring series,
+  as Important from its "…" or right-click menu. An Important event always
+  gets a full-screen start alert, with a sound until you dismiss it, even
+  when start alerts are off. The lead time and the sound are in Settings.
+  Marks live in Until's settings; your calendar is not changed.
+
+### Changed
+- The timeline is quieter: a red line marks the current time, free gaps show
+  only their length, past events are no longer struck through, and the
+  upcoming card counts the other guests.
+- Event menus drop the "Already attached" and "Add more" headings.
+- Quit moves to the right end of the popover footer.
+
+### Fixed
+- Event descriptions written as plain text keep their line breaks.
+
 ## 1.2.0 — 2026-12-04
 
 ### New

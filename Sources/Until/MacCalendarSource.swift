@@ -274,7 +274,7 @@ struct MacCalendarEventInput {
       attendees: attendees,
       organizer: organizerEmail,
       selfResponse: attendees.first(where: \.selfUser)?.responseStatus ?? "none",
-      isRecurring: isRecurring,
+      seriesId: isRecurring ? itemIdentifier : "",
       conferenceUrl: conference,
       notesUrl: notesURL,
       colorId: "",
