@@ -47,4 +47,16 @@ final class ReminderGateTests: XCTestCase {
   func testGraceTimerDoesNothingOnceFreshEventsArrived() {
     XCTAssertEqual(ReminderGate.open.graceElapsed(wokeAt: woke), .open)
   }
+
+  func testRemindsInProgressEventsOnlyWhenCatchingUpAfterWake() {
+    let ended = event("ended", startsAfterWake: -60)
+    let inProgress = event("in-progress", startsAfterWake: -10)
+    let upcoming = event("upcoming", startsAfterWake: 5)
+    let events = [ended, inProgress, upcoming]
+    XCTAssertEqual(remindableEvents(events, now: woke, includeInProgress: false).map(\.id), ["upcoming"])
+    XCTAssertEqual(
+      remindableEvents(events, now: woke, includeInProgress: true).map(\.id),
+      ["in-progress", "upcoming"]
+    )
+  }
 }

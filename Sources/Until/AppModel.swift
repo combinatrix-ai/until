@@ -66,6 +66,9 @@ final class AppModel: ObservableObject {
   private var sleepObserver: NSObjectProtocol?
   private var terminateObserver: NSObjectProtocol?
   private var reminderGate = ReminderGate.open
+  /// Set on sleep; the first reminder sync after wake also covers events that
+  /// started while the Mac slept, then clears it.
+  private var remindInProgressAfterWake = false
   /// Bumped on every wake so a grace timer from an earlier wake is ignored.
   private var wakeGeneration = 0
   private var signInTask: Task<Void, Never>?
@@ -1066,11 +1069,14 @@ final class AppModel: ObservableObject {
     )
     guard runtimeOptions.allowsNotifications, !isPreviewingSample, !reminderGate.isHeld else { return }
     notifier.prefersDesktopApps = config.openMeetingsInApps
+    let includeInProgress = remindInProgressAfterWake
+    remindInProgressAfterWake = false
     Task {
       await notifier.sync(
         events: notificationEvents,
         leadMinutes: config.notifyLeadMinutes,
-        enabled: config.notifyEnabled
+        enabled: config.notifyEnabled,
+        includeInProgress: includeInProgress
       )
     }
   }
@@ -1205,6 +1211,7 @@ final class AppModel: ObservableObject {
 
   private func willSleep() {
     reminderGate = reminderGate.asleep(at: Date())
+    remindInProgressAfterWake = true
     notifier.withdrawPending()
   }
 

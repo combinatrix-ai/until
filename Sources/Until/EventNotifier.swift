@@ -122,7 +122,8 @@ final class EventNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
-  func sync(events: [CalendarEvent], leadMinutes: Int, enabled: Bool) async {
+  func sync(events: [CalendarEvent], leadMinutes: Int, enabled: Bool, includeInProgress: Bool = false) async {
+    let events = remindableEvents(events, now: Date(), includeInProgress: includeInProgress)
     switch backend {
     case .native:
       await syncNative(events: events, leadMinutes: leadMinutes, enabled: enabled)
@@ -187,7 +188,6 @@ final class EventNotifier: NSObject, UNUserNotificationCenterDelegate {
     let now = Date()
     let lead = TimeInterval(max(0, leadMinutes) * 60)
     let desired = events
-      .filter { !$0.allDay && $0.startDate > now }
       .map { event in
         PlannedReminder(
           identifier: nativeIdentifier(for: event, leadMinutes: leadMinutes),
@@ -298,7 +298,7 @@ final class EventNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     let now = Date()
     let lead = TimeInterval(max(0, leadMinutes) * 60)
-    for event in events where !event.allDay && event.startDate > now {
+    for event in events {
       let fireDate = max(event.startDate.addingTimeInterval(-lead), now.addingTimeInterval(1))
       let id = "\(event.account.email)-\(event.id)"
       let timer = Timer(fire: fireDate, interval: 0, repeats: false) { [weak self] _ in

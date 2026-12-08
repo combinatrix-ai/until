@@ -10,6 +10,15 @@ struct ReminderContent: Equatable {
   var joinURL: String
 }
 
+/// The events that get a reminder: timed events that have not started yet.
+/// Right after the Mac wakes, events already in progress count too, since a
+/// meeting that began while the Mac slept never got its reminder.
+func remindableEvents(_ events: [CalendarEvent], now: Date, includeInProgress: Bool) -> [CalendarEvent] {
+  events.filter { event in
+    !event.allDay && (event.startDate > now || (includeInProgress && event.endDate > now))
+  }
+}
+
 struct PlannedReminder: Equatable {
   var identifier: String
   var fireDate: Date
