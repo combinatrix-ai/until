@@ -63,6 +63,12 @@ final class AppModel: ObservableObject {
   private var refreshTimer: Timer?
   private var clockTimer: Timer?
   private var wakeObserver: NSObjectProtocol?
+  private var sleepObserver: NSObjectProtocol?
+  private var terminateObserver: NSObjectProtocol?
+  /// When the Mac last went to sleep, until a fetch started after that time
+  /// succeeds. Reminders stay withdrawn meanwhile: events held from before
+  /// sleep may have been cancelled or moved since.
+  private var remindersHeldSince: Date?
   private var signInTask: Task<Void, Never>?
   /// Distinguishes an in-flight fetch from a snapshot whose shaping inputs
   /// have since changed. Older results may still refresh the cache, but they
@@ -79,7 +85,7 @@ final class AppModel: ObservableObject {
     config = options.demoMode
       ? (demoFixture?.appConfig(base: demoConfig) ?? demoConfig)
       : store.load()
-    observeWake()
+    observeSleepAndWake()
     startAlerts.onJoin = { [weak self] event in self?.join(event) }
     startAlerts.onOpen = { [weak self] event in self?.open(event) }
     refreshLaunchAtLoginState()
@@ -108,6 +114,12 @@ final class AppModel: ObservableObject {
   }
 
   deinit {
+    if let sleepObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+    }
+    if let terminateObserver {
+      NotificationCenter.default.removeObserver(terminateObserver)
+    }
     if let wakeObserver {
       NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
     }
@@ -414,6 +426,7 @@ final class AppModel: ObservableObject {
   func refresh() async {
     if isDemo {
       isRefreshing = true
+      remindersHeldSince = nil
       loadDemoData(now: Date())
       isRefreshing = false
       return
@@ -536,6 +549,9 @@ final class AppModel: ObservableObject {
     }
 
     if anySucceeded {
+      if let held = remindersHeldSince, fetchStart > held {
+        remindersHeldSince = nil
+      }
       rawEvents = mergingCalendarSources(fetchedEvents.sorted { $0.startDate < $1.startDate })
       calendars = fetchedCalendars.sorted { $0.name < $1.name }
       state.lastSync = fetchStart
@@ -1051,7 +1067,7 @@ final class AppModel: ObservableObject {
     let notificationEvents = config.notifyVideoOnly
       ? activeEvents.filter { !$0.conferenceUrl.isEmpty }
       : activeEvents
-    guard runtimeOptions.allowsNotifications, !isPreviewingSample else { return }
+    guard runtimeOptions.allowsNotifications, !isPreviewingSample, remindersHeldSince == nil else { return }
     notifier.prefersDesktopApps = config.openMeetingsInApps
     Task {
       await notifier.sync(
@@ -1164,7 +1180,26 @@ final class AppModel: ObservableObject {
 
   /// Refresh calendar data when the machine wakes — timers can be delayed or
   /// coalesced across sleep, so an explicit refresh keeps the menubar current.
-  private func observeWake() {
+  /// Pending reminders are withdrawn before sleep and quit, so the system
+  /// cannot fire ones built from events that have since changed.
+  private func observeSleepAndWake() {
+    sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.willSleepNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.remindersHeldSince = Date()
+        self?.notifier.withdrawPending()
+      }
+    }
+    terminateObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.willTerminateNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.notifier.withdrawPending() }
+    }
     wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didWakeNotification,
       object: nil,

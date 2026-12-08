@@ -26,11 +26,10 @@ final class EventNotifier: NSObject, UNUserNotificationCenterDelegate {
   /// UNUserNotificationCenter to schedule against.
   private var scriptTimers: [String: Timer] = [:]
 
-  /// Native backend only: identifiers we've already delivered immediately
-  /// (trigger == nil) during this app session, so a later `sync()` call
-  /// doesn't re-deliver the same "already inside the lead window" event
-  /// every ~30 seconds.
-  private var deliveredImmediately: Set<String> = []
+  /// Native backend only: identifiers handed to the system this app session,
+  /// with the time each fires. One that has left the pending list has fired,
+  /// so a later `sync()` must not show it again.
+  private var issued: [String: Date] = [:]
 
   /// Native backend only: monotonic counter to keep repeated snoozes of the
   /// same notification unique.
@@ -134,14 +133,6 @@ final class EventNotifier: NSObject, UNUserNotificationCenterDelegate {
 
   // MARK: - Native backend (UNCalendarNotificationTrigger)
 
-  /// A notification that should be outstanding right now for `event`: its
-  /// scheduling `identifier` and the `fireDate` it should trigger at.
-  private struct DesiredNotification {
-    var event: CalendarEvent
-    var identifier: String
-    var fireDate: Date
-  }
-
   /// Builds the identifier for an event notification. Encodes the event and
   /// its start time (and lead minutes) so a rescheduled event, or a changed
   /// lead time, naturally produces a new identifier rather than colliding
@@ -151,18 +142,43 @@ final class EventNotifier: NSObject, UNUserNotificationCenterDelegate {
       "\(event.startDate.timeIntervalSince1970)-lead\(leadMinutes)"
   }
 
+  /// Our pending event reminders, excluding snoozed copies: those are one-shot
+  /// and fire regardless of the current events.
+  private func ownedPending() async -> [String: ReminderContent] {
+    let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+    var owned: [String: ReminderContent] = [:]
+    for request in pending
+    where request.identifier.hasPrefix(Self.eventNotificationPrefix) && !request.identifier.contains("-snooze-") {
+      owned[request.identifier] = Self.reminderContent(of: request.content)
+    }
+    return owned
+  }
+
+  /// Withdraws every reminder the system would fire on its own. Called before
+  /// the Mac sleeps or Until quits: the system would otherwise fire overdue
+  /// reminders on wake from what it knew before, for events that may since
+  /// have been cancelled, moved, or already started. Synchronous because
+  /// neither moment waits for async work.
+  func withdrawPending() {
+    guard backend == .native else { return }
+    let now = Date()
+    let unfired = issued.filter { $0.value > now }.map(\.key)
+    guard !unfired.isEmpty else { return }
+    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: unfired)
+    for identifier in unfired {
+      issued[identifier] = nil
+    }
+  }
+
   private func syncNative(events: [CalendarEvent], leadMinutes: Int, enabled: Bool) async {
     let center = UNUserNotificationCenter.current()
 
     guard enabled else {
-      let pending = await center.pendingNotificationRequests()
-      let ours = pending
-        .map(\.identifier)
-        .filter { $0.hasPrefix(Self.eventNotificationPrefix) }
-      if !ours.isEmpty {
-        center.removePendingNotificationRequests(withIdentifiers: ours)
+      let owned = await ownedPending()
+      if !owned.isEmpty {
+        center.removePendingNotificationRequests(withIdentifiers: Array(owned.keys))
       }
-      deliveredImmediately.removeAll()
+      issued.removeAll()
       return
     }
 
@@ -170,72 +186,81 @@ final class EventNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     let now = Date()
     let lead = TimeInterval(max(0, leadMinutes) * 60)
-
-    // One entry for every event that should have a reminder outstanding
-    // right now.
-    var desired: [DesiredNotification] = []
-    for event in events where !event.allDay && event.startDate > now {
-      let id = nativeIdentifier(for: event, leadMinutes: leadMinutes)
-      let fireDate = event.startDate.addingTimeInterval(-lead)
-      desired.append(DesiredNotification(event: event, identifier: id, fireDate: fireDate))
-    }
-    let desiredIds = Set(desired.map(\.identifier))
-
-    // Reconciliation: drop any pending request we own that's no longer
-    // desired (event removed/filtered out, rescheduled, or lead changed —
-    // in which case its old identifier simply isn't in `desiredIds`).
-    // Snoozed copies carry a "-snooze-" suffix and are intentionally left
-    // alone here; they're one-shot and should fire regardless of the
-    // current sync's desired set.
-    let pending = await center.pendingNotificationRequests()
-    let pendingIds = Set(pending.map(\.identifier))
-    let staleOwned = pendingIds.filter {
-      $0.hasPrefix(Self.eventNotificationPrefix) && !$0.contains("-snooze-") && !desiredIds.contains($0)
-    }
-    if !staleOwned.isEmpty {
-      center.removePendingNotificationRequests(withIdentifiers: Array(staleOwned))
-    }
-
-    // Drop delivered-set entries that are no longer desired, so the set
-    // doesn't grow unboundedly across a long-running session.
-    deliveredImmediately.formIntersection(desiredIds)
-
-    for item in desired {
-      // Already pending (system will fire it) or already delivered this
-      // session: skip, so we never reset/replace/re-deliver.
-      if pendingIds.contains(item.identifier) || deliveredImmediately.contains(item.identifier) {
-        continue
-      }
-
-      let content = nativeContent(for: item.event)
-
-      if item.fireDate > now {
-        let components = Calendar.current.dateComponents(
-          [.year, .month, .day, .hour, .minute, .second],
-          from: item.fireDate
+    let desired = events
+      .filter { !$0.allDay && $0.startDate > now }
+      .map { event in
+        PlannedReminder(
+          identifier: nativeIdentifier(for: event, leadMinutes: leadMinutes),
+          fireDate: event.startDate.addingTimeInterval(-lead),
+          content: reminderContent(for: event)
         )
-        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-        let request = UNNotificationRequest(identifier: item.identifier, content: content, trigger: trigger)
-        try? await center.add(request)
-      } else {
-        // Already inside the lead window: deliver once, immediately.
-        let request = UNNotificationRequest(identifier: item.identifier, content: content, trigger: nil)
-        try? await center.add(request)
-        deliveredImmediately.insert(item.identifier)
       }
+
+    let plan = NotificationPlan.make(
+      desired: desired,
+      pending: await ownedPending(),
+      issued: Set(issued.keys),
+      now: now
+    )
+    if !plan.remove.isEmpty {
+      center.removePendingNotificationRequests(withIdentifiers: plan.remove)
+      for identifier in plan.remove {
+        issued[identifier] = nil
+      }
+    }
+    // Forget identifiers no longer wanted, so the map doesn't grow across a
+    // long-running session.
+    let wanted = Set(desired.map(\.identifier))
+    issued = issued.filter { wanted.contains($0.key) }
+
+    for item in plan.schedule {
+      let components = Calendar.current.dateComponents(
+        [.year, .month, .day, .hour, .minute, .second],
+        from: item.fireDate
+      )
+      await add(item, trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
+      issued[item.identifier] = item.fireDate
+    }
+    for item in plan.deliverNow {
+      await add(item, trigger: nil)
+      issued[item.identifier] = now
     }
   }
 
-  private func nativeContent(for event: CalendarEvent) -> UNMutableNotificationContent {
+  private func add(_ item: PlannedReminder, trigger: UNNotificationTrigger?) async {
+    let request = UNNotificationRequest(
+      identifier: item.identifier, content: nativeContent(item.content), trigger: trigger
+    )
+    try? await UNUserNotificationCenter.current().add(request)
+  }
+
+  private func reminderContent(for event: CalendarEvent) -> ReminderContent {
+    ReminderContent(
+      title: event.title,
+      body: notificationBody(for: event),
+      category: notificationCategoryIdentifier(for: event),
+      eventURL: EventLinks.eventURLString(for: event),
+      joinURL: EventLinks.conferenceURLString(for: event)
+    )
+  }
+
+  private static func reminderContent(of content: UNNotificationContent) -> ReminderContent {
+    ReminderContent(
+      title: content.title,
+      body: content.body,
+      category: content.categoryIdentifier,
+      eventURL: content.userInfo["eventURL"] as? String ?? "",
+      joinURL: content.userInfo["joinURL"] as? String ?? ""
+    )
+  }
+
+  private func nativeContent(_ reminder: ReminderContent) -> UNMutableNotificationContent {
     let content = UNMutableNotificationContent()
-    content.title = event.title
-    content.body = notificationBody(for: event)
+    content.title = reminder.title
+    content.body = reminder.body
     content.sound = .default
-    content.categoryIdentifier = notificationCategoryIdentifier(for: event)
-    content.userInfo = [
-      "eventURL": EventLinks.eventURLString(for: event),
-      "joinURL": EventLinks.conferenceURLString(for: event)
-    ]
+    content.categoryIdentifier = reminder.category
+    content.userInfo = ["eventURL": reminder.eventURL, "joinURL": reminder.joinURL]
     return content
   }
 
