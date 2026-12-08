@@ -1582,7 +1582,7 @@ private struct TimelineEventDetail: View {
           Text(event.allDay ? loc("all-day") : timeRangeText(for: event))
             .monospacedDigit()
         }
-        if !event.account.email.isEmpty {
+        if !event.account.email.isEmpty && event.account.email != calendarName {
           TimelineGutterRow(systemImage: "envelope", accessibilityLabel: loc("Calendar account")) {
             Text(event.account.email)
               .lineLimit(1)
