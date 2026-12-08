@@ -1062,8 +1062,7 @@ final class AppModel: ObservableObject {
       )
     )
     let notificationEvents = reminderGate.admit(
-      config.notifyVideoOnly ? activeEvents.filter { !$0.conferenceUrl.isEmpty } : activeEvents,
-      leadMinutes: config.notifyLeadMinutes
+      config.notifyVideoOnly ? activeEvents.filter { !$0.conferenceUrl.isEmpty } : activeEvents
     )
     guard runtimeOptions.allowsNotifications, !isPreviewingSample, !reminderGate.isHeld else { return }
     notifier.prefersDesktopApps = config.openMeetingsInApps

@@ -5,16 +5,17 @@ final class ReminderGateTests: XCTestCase {
   private let asleep = Date(timeIntervalSince1970: 1_800_000_000)
   private var woke: Date { asleep.addingTimeInterval(3600) }
 
-  private func event(_ id: String, startsAfterWake minutes: Double) -> CalendarEvent {
+  private func event(_ id: String, startsAfterWake minutes: Double, lasting duration: Double = 30) -> CalendarEvent {
     var event = makeEvent(id: id)
     event.startDate = woke.addingTimeInterval(minutes * 60)
+    event.endDate = event.startDate.addingTimeInterval(duration * 60)
     return event
   }
 
   func testHoldsAllRemindersWhileAsleepOrWaitingForFreshEvents() {
     let gate = ReminderGate.open.asleep(at: asleep)
     XCTAssertTrue(gate.isHeld)
-    XCTAssertEqual(gate.admit([event("a", startsAfterWake: 30)], leadMinutes: 10), [])
+    XCTAssertEqual(gate.admit([event("a", startsAfterWake: 30)]), [])
   }
 
   func testFetchStartedAfterSleepOpensTheGate() {
@@ -27,11 +28,15 @@ final class ReminderGateTests: XCTestCase {
     XCTAssertTrue(gate.isHeld)
   }
 
-  func testWithoutFreshEventsOnlyRemindersDueAfterWakeAreAdmitted() {
+  func testWithoutFreshEventsOnlyEventsInProgressAtWakeOrLaterAreAdmitted() {
     let gate = ReminderGate.open.asleep(at: asleep).graceElapsed(wokeAt: woke)
-    let dueDuringSleep = event("during-sleep", startsAfterWake: 5)
-    let dueAfterWake = event("after-wake", startsAfterWake: 30)
-    XCTAssertEqual(gate.admit([dueDuringSleep, dueAfterWake], leadMinutes: 10).map(\.id), ["after-wake"])
+    let endedDuringSleep = event("ended", startsAfterWake: -60)
+    let inProgress = event("in-progress", startsAfterWake: -10)
+    let startingSoon = event("starting-soon", startsAfterWake: 5)
+    XCTAssertEqual(
+      gate.admit([endedDuringSleep, inProgress, startingSoon]).map(\.id),
+      ["in-progress", "starting-soon"]
+    )
   }
 
   func testFreshEventsAfterTheGraceMinuteReopenTheGate() {

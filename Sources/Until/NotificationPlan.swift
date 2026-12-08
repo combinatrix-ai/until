@@ -71,9 +71,9 @@ enum ReminderGate: Equatable {
   case open
   /// Asleep, or awake without a fetch that started after `asleepSince`.
   case held(asleepSince: Date)
-  /// A minute passed after waking without fresh events. The events from
-  /// before sleep are trusted only for reminders due after `wokeAt`; ones
-  /// that came due during sleep stay unshown.
+  /// A minute passed after waking without fresh events. Of the events from
+  /// before sleep, only those still in progress at `wokeAt` or later are
+  /// kept; ones that ended during sleep stay unshown.
   case cachedOnly(wokeAt: Date)
 
   static let freshFetchGrace: TimeInterval = 60
@@ -104,15 +104,14 @@ enum ReminderGate: Equatable {
   }
 
   /// The events whose reminders may be scheduled now.
-  func admit(_ events: [CalendarEvent], leadMinutes: Int) -> [CalendarEvent] {
+  func admit(_ events: [CalendarEvent]) -> [CalendarEvent] {
     switch self {
     case .open:
       return events
     case .held:
       return []
     case .cachedOnly(let wokeAt):
-      let lead = TimeInterval(max(0, leadMinutes) * 60)
-      return events.filter { $0.startDate.addingTimeInterval(-lead) >= wokeAt }
+      return events.filter { $0.endDate > wokeAt }
     }
   }
 }
