@@ -63,3 +63,56 @@ struct NotificationPlan: Equatable {
     return plan
   }
 }
+
+/// Whether reminders may be scheduled, given what happened since the Mac last
+/// slept. Pending reminders are withdrawn on sleep because the events behind
+/// them may change while the Mac is asleep.
+enum ReminderGate: Equatable {
+  case open
+  /// Asleep, or awake without a fetch that started after `asleepSince`.
+  case held(asleepSince: Date)
+  /// A minute passed after waking without fresh events. The events from
+  /// before sleep are trusted only for reminders due after `wokeAt`; ones
+  /// that came due during sleep stay unshown.
+  case cachedOnly(wokeAt: Date)
+
+  static let freshFetchGrace: TimeInterval = 60
+
+  var isHeld: Bool {
+    if case .held = self { return true }
+    return false
+  }
+
+  func asleep(at date: Date) -> ReminderGate {
+    .held(asleepSince: date)
+  }
+
+  func fetchSucceeded(startedAt fetchStart: Date) -> ReminderGate {
+    switch self {
+    case .open:
+      return .open
+    case .held(let asleepSince):
+      return fetchStart > asleepSince ? .open : self
+    case .cachedOnly(let wokeAt):
+      return fetchStart >= wokeAt ? .open : self
+    }
+  }
+
+  func graceElapsed(wokeAt: Date) -> ReminderGate {
+    guard case .held = self else { return self }
+    return .cachedOnly(wokeAt: wokeAt)
+  }
+
+  /// The events whose reminders may be scheduled now.
+  func admit(_ events: [CalendarEvent], leadMinutes: Int) -> [CalendarEvent] {
+    switch self {
+    case .open:
+      return events
+    case .held:
+      return []
+    case .cachedOnly(let wokeAt):
+      let lead = TimeInterval(max(0, leadMinutes) * 60)
+      return events.filter { $0.startDate.addingTimeInterval(-lead) >= wokeAt }
+    }
+  }
+}

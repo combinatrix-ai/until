@@ -65,10 +65,9 @@ final class AppModel: ObservableObject {
   private var wakeObserver: NSObjectProtocol?
   private var sleepObserver: NSObjectProtocol?
   private var terminateObserver: NSObjectProtocol?
-  /// When the Mac last went to sleep, until a fetch started after that time
-  /// succeeds. Reminders stay withdrawn meanwhile: events held from before
-  /// sleep may have been cancelled or moved since.
-  private var remindersHeldSince: Date?
+  private var reminderGate = ReminderGate.open
+  /// Bumped on every wake so a grace timer from an earlier wake is ignored.
+  private var wakeGeneration = 0
   private var signInTask: Task<Void, Never>?
   /// Distinguishes an in-flight fetch from a snapshot whose shaping inputs
   /// have since changed. Older results may still refresh the cache, but they
@@ -426,7 +425,7 @@ final class AppModel: ObservableObject {
   func refresh() async {
     if isDemo {
       isRefreshing = true
-      remindersHeldSince = nil
+      reminderGate = .open
       loadDemoData(now: Date())
       isRefreshing = false
       return
@@ -549,9 +548,7 @@ final class AppModel: ObservableObject {
     }
 
     if anySucceeded {
-      if let held = remindersHeldSince, fetchStart > held {
-        remindersHeldSince = nil
-      }
+      reminderGate = reminderGate.fetchSucceeded(startedAt: fetchStart)
       rawEvents = mergingCalendarSources(fetchedEvents.sorted { $0.startDate < $1.startDate })
       calendars = fetchedCalendars.sorted { $0.name < $1.name }
       state.lastSync = fetchStart
@@ -1064,10 +1061,11 @@ final class AppModel: ObservableObject {
         importantPlaysSound: config.importantAlertPlaysSound
       )
     )
-    let notificationEvents = config.notifyVideoOnly
-      ? activeEvents.filter { !$0.conferenceUrl.isEmpty }
-      : activeEvents
-    guard runtimeOptions.allowsNotifications, !isPreviewingSample, remindersHeldSince == nil else { return }
+    let notificationEvents = reminderGate.admit(
+      config.notifyVideoOnly ? activeEvents.filter { !$0.conferenceUrl.isEmpty } : activeEvents,
+      leadMinutes: config.notifyLeadMinutes
+    )
+    guard runtimeOptions.allowsNotifications, !isPreviewingSample, !reminderGate.isHeld else { return }
     notifier.prefersDesktopApps = config.openMeetingsInApps
     Task {
       await notifier.sync(
@@ -1188,10 +1186,7 @@ final class AppModel: ObservableObject {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.remindersHeldSince = Date()
-        self?.notifier.withdrawPending()
-      }
+      MainActor.assumeIsolated { self?.willSleep() }
     }
     terminateObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.willTerminateNotification,
@@ -1205,7 +1200,25 @@ final class AppModel: ObservableObject {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      Task { @MainActor in await self?.refresh() }
+      MainActor.assumeIsolated { self?.didWake() }
+    }
+  }
+
+  private func willSleep() {
+    reminderGate = reminderGate.asleep(at: Date())
+    notifier.withdrawPending()
+  }
+
+  private func didWake() {
+    wakeGeneration += 1
+    let generation = wakeGeneration
+    let wokeAt = Date()
+    Task { await refresh() }
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(ReminderGate.freshFetchGrace))
+      guard let self, generation == wakeGeneration else { return }
+      reminderGate = reminderGate.graceElapsed(wokeAt: wokeAt)
+      reapplyFilter()
     }
   }
 
