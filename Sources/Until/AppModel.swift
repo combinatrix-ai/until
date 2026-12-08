@@ -63,6 +63,14 @@ final class AppModel: ObservableObject {
   private var refreshTimer: Timer?
   private var clockTimer: Timer?
   private var wakeObserver: NSObjectProtocol?
+  private var sleepObserver: NSObjectProtocol?
+  private var terminateObserver: NSObjectProtocol?
+  private var reminderGate = ReminderGate.open
+  /// Set on sleep; the first reminder sync after wake also covers events that
+  /// started while the Mac slept, then clears it.
+  private var remindInProgressAfterWake = false
+  /// Bumped on every wake so a grace timer from an earlier wake is ignored.
+  private var wakeGeneration = 0
   private var signInTask: Task<Void, Never>?
   /// Distinguishes an in-flight fetch from a snapshot whose shaping inputs
   /// have since changed. Older results may still refresh the cache, but they
@@ -79,7 +87,7 @@ final class AppModel: ObservableObject {
     config = options.demoMode
       ? (demoFixture?.appConfig(base: demoConfig) ?? demoConfig)
       : store.load()
-    observeWake()
+    observeSleepAndWake()
     startAlerts.onJoin = { [weak self] event in self?.join(event) }
     startAlerts.onOpen = { [weak self] event in self?.open(event) }
     refreshLaunchAtLoginState()
@@ -108,6 +116,12 @@ final class AppModel: ObservableObject {
   }
 
   deinit {
+    if let sleepObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+    }
+    if let terminateObserver {
+      NotificationCenter.default.removeObserver(terminateObserver)
+    }
     if let wakeObserver {
       NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
     }
@@ -414,6 +428,7 @@ final class AppModel: ObservableObject {
   func refresh() async {
     if isDemo {
       isRefreshing = true
+      reminderGate = .open
       loadDemoData(now: Date())
       isRefreshing = false
       return
@@ -536,6 +551,7 @@ final class AppModel: ObservableObject {
     }
 
     if anySucceeded {
+      reminderGate = reminderGate.fetchSucceeded(startedAt: fetchStart)
       rawEvents = mergingCalendarSources(fetchedEvents.sorted { $0.startDate < $1.startDate })
       calendars = fetchedCalendars.sorted { $0.name < $1.name }
       state.lastSync = fetchStart
@@ -1048,16 +1064,19 @@ final class AppModel: ObservableObject {
         importantPlaysSound: config.importantAlertPlaysSound
       )
     )
-    let notificationEvents = config.notifyVideoOnly
-      ? activeEvents.filter { !$0.conferenceUrl.isEmpty }
-      : activeEvents
-    guard runtimeOptions.allowsNotifications, !isPreviewingSample else { return }
+    let notificationEvents = reminderGate.admit(
+      config.notifyVideoOnly ? activeEvents.filter { !$0.conferenceUrl.isEmpty } : activeEvents
+    )
+    guard runtimeOptions.allowsNotifications, !isPreviewingSample, !reminderGate.isHeld else { return }
     notifier.prefersDesktopApps = config.openMeetingsInApps
+    let includeInProgress = remindInProgressAfterWake
+    remindInProgressAfterWake = false
     Task {
       await notifier.sync(
         events: notificationEvents,
         leadMinutes: config.notifyLeadMinutes,
-        enabled: config.notifyEnabled
+        enabled: config.notifyEnabled,
+        includeInProgress: includeInProgress
       )
     }
   }
@@ -1164,13 +1183,48 @@ final class AppModel: ObservableObject {
 
   /// Refresh calendar data when the machine wakes — timers can be delayed or
   /// coalesced across sleep, so an explicit refresh keeps the menubar current.
-  private func observeWake() {
+  /// Pending reminders are withdrawn before sleep and quit, so the system
+  /// cannot fire ones built from events that have since changed.
+  private func observeSleepAndWake() {
+    sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.willSleepNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.willSleep() }
+    }
+    terminateObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.willTerminateNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.notifier.withdrawPending() }
+    }
     wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didWakeNotification,
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      Task { @MainActor in await self?.refresh() }
+      MainActor.assumeIsolated { self?.didWake() }
+    }
+  }
+
+  private func willSleep() {
+    reminderGate = reminderGate.asleep(at: Date())
+    remindInProgressAfterWake = true
+    notifier.withdrawPending()
+  }
+
+  private func didWake() {
+    wakeGeneration += 1
+    let generation = wakeGeneration
+    let wokeAt = Date()
+    Task { await refresh() }
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(ReminderGate.freshFetchGrace))
+      guard let self, generation == wakeGeneration else { return }
+      reminderGate = reminderGate.graceElapsed(wokeAt: wokeAt)
+      reapplyFilter()
     }
   }
 
