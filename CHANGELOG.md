@@ -4,6 +4,13 @@ Release notes for each version are on
 [GitHub Releases](https://github.com/combinatrix-ai/until/releases). This file
 collects what is ready for the next one.
 
+## 1.3.1 — 2026-12-10
+
+### Fixed
+- A scheduled reminder no longer appears a second time when Until refreshes before the event starts.
+- After your Mac wakes, Until refreshes reminders to account for events that moved or were canceled. If a meeting started while your Mac was asleep, Until can still remind you while it is in progress.
+- Event details show the calendar name once when it matches the account email address.
+
 ## 1.3.0 — 2026-12-05
 
 ### New
