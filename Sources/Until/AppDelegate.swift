@@ -15,7 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     statusController = StatusBarController(model: model)
-    if showAgendaOnLaunch {
+    if model.needsSetup {
+      statusController?.showSetup()
+    } else if showAgendaOnLaunch {
       statusController?.showPopover()
       showAgendaOnLaunch = false
     }
@@ -31,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    statusController?.showSettings()
+    statusController?.reopen()
     return false
   }
 
@@ -76,6 +78,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
   private let popover = NSPopover()
   private var cancellables = Set<AnyCancellable>()
   private var settingsWindow: NSWindow?
+  private var setup: SetupWindowController?
+  /// Replaces the real status while the setup window demonstrates it.
+  private var menubarSample: MenubarSample?
   private var hotkeyManager: HotkeyManager?
   private var joinHotkeyManager: HotkeyManager?
   /// When true the menubar shows only the icon, hiding the event text. Toggled by
@@ -98,9 +103,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     popover.behavior = .transient
     popover.delegate = self
     popover.contentSize = NSSize(width: 390, height: 520)
-    popover.contentViewController = NSHostingController(rootView: PanelView(model: model, openSettings: { [weak self] in
-      self?.showSettings()
-    }))
+    popover.contentViewController = NSHostingController(rootView: PanelView(
+      model: model,
+      openSettings: { [weak self] in self?.showSettings() },
+      openSetup: { [weak self] in self?.showSetup(at: .connect) }
+    ))
 
     if let button = item.button {
       button.image = Self.iconOnlyStatusImage
@@ -255,7 +262,13 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
   private func updateStatus(state: AppState, config: AppConfig) {
     let now = Date()
     let nextContent: StatusContent
-    if let next = state.next {
+    if let menubarSample {
+      nextContent = .event(
+        when: menubarSample.when,
+        title: menubarSample.title,
+        maximumTitleCharacters: config.maxTitleLength
+      )
+    } else if let next = state.next {
       let when: String
       if next.allDay {
         when = loc("all-day")
@@ -391,6 +404,37 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     return moreToday > 0 ? loc("%1$@ (%2$d more today)", base, moreToday) : base
   }
 
+  func reopen() {
+    if let setup {
+      setup.show()
+    } else {
+      showSettings()
+    }
+  }
+
+  func showSetup(at step: SetupStep = .open) {
+    popover.performClose(nil)
+    if setup == nil {
+      setup = SetupWindowController(
+        model: model,
+        step: step,
+        statusButton: item.button,
+        showSample: { [weak self] sample in
+          guard let self else { return }
+          self.menubarSample = sample
+          self.updateStatus(state: self.model.state, config: self.model.config)
+        },
+        onClose: { [weak self] finished in
+          guard let self else { return }
+          self.setup = nil
+          self.model.markSetupShown()
+          if finished { self.showPopover() }
+        }
+      )
+    }
+    setup?.show()
+  }
+
   func showSettings() {
     if let settingsWindow {
       settingsWindow.center()
@@ -399,7 +443,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
       NSApp.activate(ignoringOtherApps: true)
       return
     }
-    let controller = NSHostingController(rootView: SettingsView(model: model))
+    let controller = NSHostingController(
+      rootView: SettingsView(model: model, openSetup: { [weak self] in self?.showSetup() })
+    )
     let window = NSWindow(contentViewController: controller)
     window.title = loc("Until Settings")
     window.setContentSize(NSSize(width: 780, height: 640))

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// The Until brand mark: a dot ("now") with a chevron pointing to what's next.
 /// Drawn in code so the menubar glyph and in-app header share one source of
@@ -39,4 +40,15 @@ enum BrandIcon {
     chevron.line(to: point(12.5, 17))
     chevron.stroke()
   }
+}
+
+enum BrandColor {
+  /// The app icon's green.
+  static let mark = Color(red: 0x1D / 255, green: 0x9E / 255, blue: 0x75 / 255)
+  /// Dark enough for white button labels and small text on white.
+  static let action = Color(nsColor: NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      ? NSColor(srgbRed: 0x2B / 255, green: 0xA8 / 255, blue: 0x7F / 255, alpha: 1)
+      : NSColor(srgbRed: 0x14 / 255, green: 0x79 / 255, blue: 0x5A / 255, alpha: 1)
+  })
 }

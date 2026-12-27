@@ -563,9 +563,10 @@ struct AppConfig: Codable, Hashable {
   var meetingNotesFolderNamesByAccount: [String: String]
   var meetingNotesTitleTemplatesByAccount: [String: String]
   var meetingNotesTemplateDocsByAccount: [String: String]
-  /// Set once the launch-at-login default has been applied so it never
-  /// overrides the user's later choice. Absent in legacy configs (decodes false).
-  var didApplyDefaultLaunchAtLogin: Bool
+  /// Whether the setup window has been finished or closed. Configs written
+  /// before it existed belong to people already using Until, so a missing key
+  /// decodes true.
+  var didShowSetup: Bool
   /// Events hidden from the menubar countdown only (popover list, filters, and
   /// notifications are unaffected), keyed by `CalendarEvent.actionKey`. The
   /// value is the event's `endDate`, kept only so expired entries can be
@@ -684,7 +685,7 @@ struct AppConfig: Codable, Hashable {
     meetingNotesFolderNamesByAccount: [:],
     meetingNotesTitleTemplatesByAccount: [:],
     meetingNotesTemplateDocsByAccount: [:],
-    didApplyDefaultLaunchAtLogin: false,
+    didShowSetup: false,
     skippedMenubarEvents: [:],
     macCalendarsEnabled: false,
     macCalendarSelections: [:],
@@ -712,7 +713,7 @@ struct AppConfig: Codable, Hashable {
     case meetingNotesFolderNamesByAccount
     case meetingNotesTitleTemplatesByAccount
     case meetingNotesTemplateDocsByAccount
-    case didApplyDefaultLaunchAtLogin
+    case didShowSetup
     case skippedMenubarEvents
     case macCalendarsEnabled, macCalendarSelections
     case joinHotkeyEnabled, joinHotkeyPreset
@@ -746,7 +747,7 @@ struct AppConfig: Codable, Hashable {
     meetingNotesFolderNamesByAccount: [String: String] = [:],
     meetingNotesTitleTemplatesByAccount: [String: String],
     meetingNotesTemplateDocsByAccount: [String: String],
-    didApplyDefaultLaunchAtLogin: Bool = false,
+    didShowSetup: Bool = false,
     skippedMenubarEvents: [String: Date] = [:],
     macCalendarsEnabled: Bool = false,
     macCalendarSelections: [String: Bool] = [:],
@@ -781,7 +782,7 @@ struct AppConfig: Codable, Hashable {
     self.meetingNotesFolderNamesByAccount = meetingNotesFolderNamesByAccount
     self.meetingNotesTitleTemplatesByAccount = meetingNotesTitleTemplatesByAccount
     self.meetingNotesTemplateDocsByAccount = meetingNotesTemplateDocsByAccount
-    self.didApplyDefaultLaunchAtLogin = didApplyDefaultLaunchAtLogin
+    self.didShowSetup = didShowSetup
     self.skippedMenubarEvents = skippedMenubarEvents
     self.macCalendarsEnabled = macCalendarsEnabled
     self.macCalendarSelections = macCalendarSelections
@@ -833,10 +834,7 @@ struct AppConfig: Codable, Hashable {
       .meetingNotesTemplateDocsByAccount,
       or: \.meetingNotesTemplateDocsByAccount
     )
-    didApplyDefaultLaunchAtLogin = try container.decode(
-      .didApplyDefaultLaunchAtLogin,
-      or: \.didApplyDefaultLaunchAtLogin
-    )
+    didShowSetup = try container.decodeIfPresent(Bool.self, forKey: .didShowSetup) ?? true
     skippedMenubarEvents = try container.decode(.skippedMenubarEvents, or: \.skippedMenubarEvents)
     macCalendarsEnabled = try container.decode(.macCalendarsEnabled, or: \.macCalendarsEnabled)
     macCalendarSelections = try container.decode(.macCalendarSelections, or: \.macCalendarSelections)
@@ -891,7 +889,7 @@ struct AppConfig: Codable, Hashable {
     try container.encode(meetingNotesFolderNamesByAccount, forKey: .meetingNotesFolderNamesByAccount)
     try container.encode(meetingNotesTitleTemplatesByAccount, forKey: .meetingNotesTitleTemplatesByAccount)
     try container.encode(meetingNotesTemplateDocsByAccount, forKey: .meetingNotesTemplateDocsByAccount)
-    try container.encode(didApplyDefaultLaunchAtLogin, forKey: .didApplyDefaultLaunchAtLogin)
+    try container.encode(didShowSetup, forKey: .didShowSetup)
     try container.encode(skippedMenubarEvents, forKey: .skippedMenubarEvents)
     try container.encode(macCalendarsEnabled, forKey: .macCalendarsEnabled)
     try container.encode(macCalendarSelections, forKey: .macCalendarSelections)

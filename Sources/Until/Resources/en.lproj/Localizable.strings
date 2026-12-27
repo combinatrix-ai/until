@@ -67,7 +67,6 @@
 "Native reminders before your video calls start." = "Native reminders before your video calls start.";
 "One-click meeting notes" = "One-click meeting notes";
 "Open or create notes straight from an event." = "Open or create notes straight from an event.";
-"Opening Google sign-in…" = "Opening Google sign-in…";
 "Sign in with Google" = "Sign in with Google";
 "Until asks Google for your calendar list and events, its own Drive files, and your account email." = "Until asks Google for your calendar list and events, its own Drive files, and your account email.";
 "They are used to show and filter events, remind you, open meeting links, and create meeting notes." = "They are used to show and filter events, remind you, open meeting links, and create meeting notes.";
@@ -353,13 +352,9 @@
 "Floating" = "Floating";
 "Full screen" = "Full screen";
 "Your next meeting, always in the menubar." = "Your next meeting, always in the menubar.";
-"Use the events already in the Calendar app — iCloud, Google, Outlook, and more. No sign-in." = "Use the events already in the Calendar app — iCloud, Google, Outlook, and more. No sign-in.";
-"Use Calendars on This Mac" = "Use Calendars on This Mac";
 "Open System Settings" = "Open System Settings";
-"or" = "or";
 "Google account" = "Google account";
 "Adds one-click meeting notes and Google Meet links." = "Adds one-click meeting notes and Google Meet links.";
-"Try it with a sample day" = "Try it with a sample day";
 "Sample day" = "Sample day";
 "Connect calendars" = "Connect calendars";
 
@@ -401,3 +396,33 @@
 "Preview Important alert" = "Preview Important alert";
 "1 guest" = "1 guest";
 "%d guests" = "%d guests";
+
+/* MARK: - Setup window */
+"Until counts down to it, so you can stop checking the clock." = "Until counts down to it, so you can stop checking the clock.";
+"Move through a sample day." = "Move through a sample day.";
+"Drag the time and watch the menubar." = "Drag the time and watch the menubar.";
+"Choose where your meetings come from." = "Choose where your meetings come from.";
+"One is enough. You can change this later in Settings." = "One is enough. You can change this later in Settings.";
+"Your menubar is full." = "Your menubar is full.";
+"macOS is hiding Until. Quit another menubar app to make room for it." = "macOS is hiding Until. Quit another menubar app to make room for it.";
+"Until lives up here." = "Until lives up here.";
+"Click it any time. There’s no Dock icon and no window to keep open." = "Click it any time. There’s no Dock icon and no window to keep open.";
+"Change this later in Settings." = "Change this later in Settings.";
+"Step %1$d of %2$d" = "Step %1$d of %2$d";
+"Skip setup" = "Skip setup";
+"Back" = "Back";
+"Continue" = "Continue";
+"Done" = "Done";
+"Use the sample day" = "Use the sample day";
+"iCloud, Google, Outlook and anything else in the Calendar app. No sign-in." = "iCloud, Google, Outlook and anything else in the Calendar app. No sign-in.";
+"Allow…" = "Allow…";
+"Sign in…" = "Sign in…";
+"Connected" = "Connected";
+"Set up Until" = "Set up Until";
+"Connect a calendar to see your next meeting." = "Connect a calendar to see your next meeting.";
+"Setup" = "Setup";
+"See the introduction again" = "See the introduction again";
+"Show Setup…" = "Show Setup…";
+"Standup" = "Standup";
+"Design review" = "Design review";
+"Project work block" = "Project work block";

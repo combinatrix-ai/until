@@ -67,7 +67,6 @@
 "Native reminders before your video calls start." = "ビデオ会議が始まる前にネイティブ通知でお知らせします。";
 "One-click meeting notes" = "ワンクリックで議事録";
 "Open or create notes straight from an event." = "予定から直接、議事録を開いたり作成したりできます。";
-"Opening Google sign-in…" = "Googleサインインを開いています…";
 "Sign in with Google" = "Googleでサインイン";
 "Until asks Google for your calendar list and events, its own Drive files, and your account email." = "Untilは、カレンダー一覧と予定、アプリ自身が作成したDriveファイル、アカウントのメールアドレスへのアクセスをGoogleに求めます。";
 "They are used to show and filter events, remind you, open meeting links, and create meeting notes." = "用途は、予定の表示とフィルター、リマインド通知、会議リンクを開くこと、議事録の作成のみです。";
@@ -353,13 +352,9 @@
 "Floating" = "浮動";
 "Full screen" = "全画面";
 "Your next meeting, always in the menubar." = "次の予定を、いつもメニューバーに。";
-"Use the events already in the Calendar app — iCloud, Google, Outlook, and more. No sign-in." = "カレンダーAppにある予定をそのまま使います。iCloud・Google・Outlookなどに対応し、サインインは不要です。";
-"Use Calendars on This Mac" = "このMacのカレンダーを使う";
 "Open System Settings" = "システム設定を開く";
-"or" = "または";
 "Google account" = "Googleアカウント";
 "Adds one-click meeting notes and Google Meet links." = "ワンクリックの議事録作成とGoogle Meetリンクの追加も使えます。";
-"Try it with a sample day" = "サンプルの一日で試す";
 "Sample day" = "サンプルの一日";
 "Connect calendars" = "カレンダーを接続";
 
@@ -401,3 +396,33 @@
 "Preview Important alert" = "重要な予定のアラートを試す";
 "1 guest" = "ゲスト1人";
 "%d guests" = "ゲスト%d人";
+
+/* MARK: - Setup window */
+"Until counts down to it, so you can stop checking the clock." = "開始までの時間を表示するので、時計を気にせずに済みます。";
+"Move through a sample day." = "サンプルの一日を動かしてみる";
+"Drag the time and watch the menubar." = "時刻をドラッグすると、メニューバーの表示が変わります。";
+"Choose where your meetings come from." = "予定の読み込み元を選ぶ";
+"One is enough. You can change this later in Settings." = "どちらか1つで使えます。あとで設定から変えられます。";
+"Your menubar is full." = "メニューバーがいっぱいです";
+"macOS is hiding Until. Quit another menubar app to make room for it." = "macOSがUntilを隠しています。ほかのメニューバーAppを終了すると表示されます。";
+"Until lives up here." = "Untilはここにいます";
+"Click it any time. There’s no Dock icon and no window to keep open." = "いつでもクリックで開けます。Dockのアイコンはなく、ウィンドウを開いておく必要もありません。";
+"Change this later in Settings." = "あとで設定から変えられます";
+"Step %1$d of %2$d" = "ステップ %1$d/%2$d";
+"Skip setup" = "設定をスキップ";
+"Back" = "戻る";
+"Continue" = "続ける";
+"Done" = "完了";
+"Use the sample day" = "サンプルの一日を使う";
+"iCloud, Google, Outlook and anything else in the Calendar app. No sign-in." = "iCloud・Google・Outlookなど、カレンダーAppにある予定を使います。サインインは不要です。";
+"Allow…" = "許可…";
+"Sign in…" = "サインイン…";
+"Connected" = "接続済み";
+"Set up Until" = "Untilを設定";
+"Connect a calendar to see your next meeting." = "カレンダーを接続すると、次の予定が表示されます。";
+"Setup" = "初回の案内";
+"See the introduction again" = "最初の案内をもう一度見る";
+"Show Setup…" = "案内を表示…";
+"Standup" = "朝会";
+"Design review" = "デザインレビュー";
+"Project work block" = "作業時間";

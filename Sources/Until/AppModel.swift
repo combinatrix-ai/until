@@ -91,7 +91,6 @@ final class AppModel: ObservableObject {
     startAlerts.onJoin = { [weak self] event in self?.join(event) }
     startAlerts.onOpen = { [weak self] event in self?.open(event) }
     refreshLaunchAtLoginState()
-    applyDefaultLaunchAtLoginIfNeeded()
     if runtimeOptions.demoMode {
       // The notification scenario needs the real authorization state so the
       // system prompt is raised and the reminder can actually be delivered.
@@ -136,8 +135,12 @@ final class AppModel: ObservableObject {
     runtimeOptions.demoMode || isPreviewingSample
   }
 
+  var hasConnectedCalendars: Bool {
+    state.auth.authenticated && !isPreviewingSample
+  }
+
   func startSamplePreview() {
-    guard !runtimeOptions.demoMode, !state.auth.authenticated else { return }
+    guard !state.auth.authenticated else { return }
     isPreviewingSample = true
     loadDemoData(now: Date())
   }
@@ -165,16 +168,17 @@ final class AppModel: ObservableObject {
 
   /// Turns on Mac calendars, asking macOS for access first when needed.
   func enableMacCalendars() {
-    guard !runtimeOptions.demoMode else { return }
+    guard !runtimeOptions.demoMode else {
+      if runtimeOptions.demoScenario == .setup { macCalendarError = Self.macCalendarDeniedMessage }
+      return
+    }
     endSamplePreview()
     macCalendarError = nil
     Task {
       let granted = await macCalendars.requestAccess()
       macCalendarAccess = MacCalendarSource.access()
       guard granted else {
-        macCalendarError = loc(
-          "Until can't read your calendars. Allow access in System Settings → Privacy & Security → Calendars."
-        )
+        macCalendarError = Self.macCalendarDeniedMessage
         return
       }
       var next = config
@@ -182,6 +186,26 @@ final class AppModel: ObservableObject {
       saveConfig(next)
       updateAuthState()
     }
+  }
+
+  private static var macCalendarDeniedMessage: String {
+    loc("Until can't read your calendars. Allow access in System Settings → Privacy & Security → Calendars.")
+  }
+
+  /// Picks up a permission granted in System Settings after it was refused here.
+  func retryMacCalendarsIfAllowed() {
+    guard macCalendarError != nil, MacCalendarSource.access() == .authorized else { return }
+    enableMacCalendars()
+  }
+
+  var needsSetup: Bool {
+    runtimeOptions.demoMode ? runtimeOptions.demoScenario == .setup : !config.didShowSetup
+  }
+
+  func markSetupShown() {
+    guard !runtimeOptions.demoMode, !config.didShowSetup else { return }
+    config.didShowSetup = true
+    persistConfig()
   }
 
   func disableMacCalendars() {
@@ -230,7 +254,7 @@ final class AppModel: ObservableObject {
     invalidateCalendarCoverage()
     config = normalized(next)
     if isDemo {
-      if isPreviewingSample {
+      if !runtimeOptions.demoMode {
         persistConfig()
       }
       loadDemoData(now: Date())
@@ -681,30 +705,6 @@ final class AppModel: ObservableObject {
       return
     }
     launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
-  }
-
-  /// Registers launch-at-login the first time a real .app build starts, then
-  /// records the fact so the user's later choice is never overridden. Runs at
-  /// init and is a no-op in demo mode, when the bundle can't register, or once
-  /// the default has already been applied.
-  private func applyDefaultLaunchAtLoginIfNeeded() {
-    guard !runtimeOptions.demoMode, launchAtLoginAvailable else { return }
-    guard AppModel.shouldApplyDefaultLaunchAtLogin(
-      alreadyApplied: config.didApplyDefaultLaunchAtLogin
-    ) else { return }
-    // Register only if not already enabled; a registration failure still marks
-    // the default applied (we try exactly once) and surfaces via launchAtLoginError.
-    if !launchAtLoginEnabled {
-      setLaunchAtLogin(true)
-    }
-    config.didApplyDefaultLaunchAtLogin = true
-    persistConfig()
-  }
-
-  /// Pure decision: apply the launch-at-login default only when it has never
-  /// been applied before. Availability/demo gating lives at the call site.
-  nonisolated static func shouldApplyDefaultLaunchAtLogin(alreadyApplied: Bool) -> Bool {
-    !alreadyApplied
   }
 
   func setLaunchAtLogin(_ enabled: Bool) {
@@ -1268,6 +1268,10 @@ final class AppModel: ObservableObject {
         authenticated: true,
         accounts: demoFixture.accountEmails().map { AccountState(email: $0) }
       )
+    } else if runtimeOptions.demoScenario == .setup, !isPreviewingSample {
+      calendars = []
+      rawEvents = []
+      state.auth = AuthState(authenticated: false, accounts: [])
     } else {
       let selectedIds = isPreviewingSample ? [] : config.selectedCalendarIds
       calendars = DemoCalendarData.calendars(selectedIds: selectedIds)
