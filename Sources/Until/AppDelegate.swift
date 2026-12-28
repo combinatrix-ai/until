@@ -54,6 +54,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     var model: AppModel
     var popover: NSPopover
     var updates: AnyCancellable
+    /// The compression the status item's fixed width was measured at.
+    var heldCompression: AutomaticCompression?
   }
 
   private enum AutomaticCompression: Equatable {
@@ -160,6 +162,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     guard sample?.model !== sampleModel else { return }
     sample?.popover.close()
     sample = nil
+    item.length = NSStatusItem.variableLength
+    item.button?.alignment = sampleModel == nil ? .center : .left
     guard let sampleModel else {
       refreshStatus()
       return
@@ -174,6 +178,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
       self.updateStatus(state: state, config: sampleModel.config, now: sampleModel.now)
     }
     sample = Sample(model: sampleModel, popover: samplePopover, updates: updates)
+    refreshStatus()
   }
 
   /// Opens the sample panel without taking the keyboard from the setup window.
@@ -214,7 +219,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
       .receive(on: DispatchQueue.main)
       .sink { [weak self] _ in
-        self?.retryExpandedStatus()
+        guard let self, self.sample == nil || self.automaticCompression == .iconOnly else { return }
+        self.retryExpandedStatus()
       }
       .store(in: &cancellables)
     NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
@@ -375,22 +381,55 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     button.appearsDisabled = false
-    switch (statusContent, automaticCompression) {
+    if let sample, sample.heldCompression != automaticCompression { holdStatusWidth(of: button) }
+    show(statusTitle(for: statusContent), on: button)
+  }
+
+  private func show(_ title: String, on button: NSStatusBarButton) {
+    button.title = title
+    button.image = title.isEmpty ? Self.iconOnlyStatusImage : Self.titledStatusImage
+  }
+
+  private func statusTitle(for content: StatusContent) -> String {
+    switch (content, automaticCompression) {
     case (_, .iconOnly), (.empty, _):
-      button.title = ""
+      return ""
     case let (.plain(text), _):
-      button.title = text
+      return text
     case let (.event(when, title, maximumTitleCharacters), .expanded):
       let renderedTitle = truncatedMenubarTitle(title, maximumCharacters: maximumTitleCharacters)
-      button.title = renderedTitle.isEmpty ? when : "\(when) \(renderedTitle)"
+      return renderedTitle.isEmpty ? when : "\(when) \(renderedTitle)"
     case let (.event(when, title, maximumTitleCharacters), .titleLimit(limit)):
       let renderedTitle = truncatedMenubarTitle(
         title,
         maximumCharacters: min(maximumTitleCharacters, limit)
       )
-      button.title = renderedTitle.isEmpty ? when : "\(when) \(renderedTitle)"
+      return renderedTitle.isEmpty ? when : "\(when) \(renderedTitle)"
     }
-    button.image = button.title.isEmpty ? Self.iconOnlyStatusImage : Self.titledStatusImage
+  }
+
+  /// The panel hangs from the status item, so an item that changes width with
+  /// every title would drag the panel around while the user scrubs the day.
+  private func holdStatusWidth(of button: NSStatusBarButton) {
+    guard case let .event(_, _, maximumTitleCharacters) = statusContent else { return }
+    sample?.heldCompression = automaticCompression
+    guard automaticCompression != .iconOnly else {
+      item.length = NSStatusItem.variableLength
+      return
+    }
+    let longestTimes = [loc("%@ left", relativeWhen(59)), loc("in %@", relativeWhen(59))]
+    var width: CGFloat = 0
+    for meeting in SampleDay.meetings {
+      for when in longestTimes {
+        show(statusTitle(for: .event(
+          when: when,
+          title: loc(meeting.title),
+          maximumTitleCharacters: maximumTitleCharacters
+        )), on: button)
+        width = max(width, button.intrinsicContentSize.width.rounded(.up))
+      }
+    }
+    item.length = width
   }
 
   private func retryExpandedStatus() {
@@ -486,8 +525,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         onClose: { [weak self] finished in
           guard let self else { return }
           self.setup = nil
-          self.model.markSetupShown()
-          if finished { self.showPopover() }
+          guard finished else { return }
+          self.model.markSetupFinished()
+          self.showPopover()
         }
       )
     }
