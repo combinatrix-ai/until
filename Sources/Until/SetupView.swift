@@ -97,14 +97,7 @@ struct SetupView: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(loc("Step %1$d of %2$d", flow.step.rawValue + 1, SetupStep.allCases.count))
       Spacer()
-      if flow.step == .open {
-        Button(loc("Skip setup")) {
-          model.startSamplePreview()
-          finish()
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
-      } else {
+      if flow.step != .open {
         Button(loc("Back")) { flow.goBack() }
           .buttonStyle(.borderless)
           .foregroundStyle(.secondary)

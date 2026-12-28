@@ -4,21 +4,21 @@ import XCTest
 
 final class SetupTests: XCTestCase {
   func testFreshInstallNeedsSetup() {
-    XCTAssertFalse(AppConfig.default.didShowSetup)
+    XCTAssertFalse(AppConfig.default.didFinishSetup)
   }
 
   func testConfigFromBeforeSetupExistedSkipsIt() throws {
     var object = try XCTUnwrap(
       JSONSerialization.jsonObject(with: JSONEncoder().encode(AppConfig.default)) as? [String: Any]
     )
-    object.removeValue(forKey: "didShowSetup")
+    object.removeValue(forKey: "didFinishSetup")
     let data = try JSONSerialization.data(withJSONObject: object)
-    XCTAssertTrue(try JSONDecoder().decode(AppConfig.self, from: data).didShowSetup)
+    XCTAssertTrue(try JSONDecoder().decode(AppConfig.self, from: data).didFinishSetup)
   }
 
   func testUnfinishedSetupSurvivesRelaunch() throws {
     let data = try JSONEncoder().encode(AppConfig.default)
-    XCTAssertFalse(try JSONDecoder().decode(AppConfig.self, from: data).didShowSetup)
+    XCTAssertFalse(try JSONDecoder().decode(AppConfig.self, from: data).didFinishSetup)
   }
 
   @MainActor

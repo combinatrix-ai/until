@@ -9,7 +9,8 @@ collects what is ready for the next one.
 ### New
 - **Setup window.** The first time you open Until, a short window shows what it
   does, lets you scrub through a sample day, connects your calendars, and points
-  at Until in the menubar. You can skip it, or see it again from Settings.
+  at Until in the menubar. If you close it early, it comes back the next time you
+  open Until. You can also see it again from Settings.
 
 ### Changed
 - New installs no longer launch at login by default. Setup asks instead. If you

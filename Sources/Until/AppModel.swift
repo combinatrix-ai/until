@@ -210,12 +210,12 @@ final class AppModel: ObservableObject {
   }
 
   var needsSetup: Bool {
-    runtimeOptions.demoMode ? runtimeOptions.demoScenario == .setup : !config.didShowSetup
+    runtimeOptions.demoMode ? runtimeOptions.demoScenario == .setup : !config.didFinishSetup
   }
 
-  func markSetupShown() {
-    guard !runtimeOptions.demoMode, !config.didShowSetup else { return }
-    config.didShowSetup = true
+  func markSetupFinished() {
+    guard !runtimeOptions.demoMode, !config.didFinishSetup else { return }
+    config.didFinishSetup = true
     persistConfig()
   }
 

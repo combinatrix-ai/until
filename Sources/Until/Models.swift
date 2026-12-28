@@ -566,7 +566,7 @@ struct AppConfig: Codable, Hashable {
   /// Whether the setup window has been finished or closed. Configs written
   /// before it existed belong to people already using Until, so a missing key
   /// decodes true.
-  var didShowSetup: Bool
+  var didFinishSetup: Bool
   /// Events hidden from the menubar countdown only (popover list, filters, and
   /// notifications are unaffected), keyed by `CalendarEvent.actionKey`. The
   /// value is the event's `endDate`, kept only so expired entries can be
@@ -685,7 +685,7 @@ struct AppConfig: Codable, Hashable {
     meetingNotesFolderNamesByAccount: [:],
     meetingNotesTitleTemplatesByAccount: [:],
     meetingNotesTemplateDocsByAccount: [:],
-    didShowSetup: false,
+    didFinishSetup: false,
     skippedMenubarEvents: [:],
     macCalendarsEnabled: false,
     macCalendarSelections: [:],
@@ -713,7 +713,7 @@ struct AppConfig: Codable, Hashable {
     case meetingNotesFolderNamesByAccount
     case meetingNotesTitleTemplatesByAccount
     case meetingNotesTemplateDocsByAccount
-    case didShowSetup
+    case didFinishSetup
     case skippedMenubarEvents
     case macCalendarsEnabled, macCalendarSelections
     case joinHotkeyEnabled, joinHotkeyPreset
@@ -747,7 +747,7 @@ struct AppConfig: Codable, Hashable {
     meetingNotesFolderNamesByAccount: [String: String] = [:],
     meetingNotesTitleTemplatesByAccount: [String: String],
     meetingNotesTemplateDocsByAccount: [String: String],
-    didShowSetup: Bool = false,
+    didFinishSetup: Bool = false,
     skippedMenubarEvents: [String: Date] = [:],
     macCalendarsEnabled: Bool = false,
     macCalendarSelections: [String: Bool] = [:],
@@ -782,7 +782,7 @@ struct AppConfig: Codable, Hashable {
     self.meetingNotesFolderNamesByAccount = meetingNotesFolderNamesByAccount
     self.meetingNotesTitleTemplatesByAccount = meetingNotesTitleTemplatesByAccount
     self.meetingNotesTemplateDocsByAccount = meetingNotesTemplateDocsByAccount
-    self.didShowSetup = didShowSetup
+    self.didFinishSetup = didFinishSetup
     self.skippedMenubarEvents = skippedMenubarEvents
     self.macCalendarsEnabled = macCalendarsEnabled
     self.macCalendarSelections = macCalendarSelections
@@ -834,7 +834,7 @@ struct AppConfig: Codable, Hashable {
       .meetingNotesTemplateDocsByAccount,
       or: \.meetingNotesTemplateDocsByAccount
     )
-    didShowSetup = try container.decodeIfPresent(Bool.self, forKey: .didShowSetup) ?? true
+    didFinishSetup = try container.decodeIfPresent(Bool.self, forKey: .didFinishSetup) ?? true
     skippedMenubarEvents = try container.decode(.skippedMenubarEvents, or: \.skippedMenubarEvents)
     macCalendarsEnabled = try container.decode(.macCalendarsEnabled, or: \.macCalendarsEnabled)
     macCalendarSelections = try container.decode(.macCalendarSelections, or: \.macCalendarSelections)
@@ -889,7 +889,7 @@ struct AppConfig: Codable, Hashable {
     try container.encode(meetingNotesFolderNamesByAccount, forKey: .meetingNotesFolderNamesByAccount)
     try container.encode(meetingNotesTitleTemplatesByAccount, forKey: .meetingNotesTitleTemplatesByAccount)
     try container.encode(meetingNotesTemplateDocsByAccount, forKey: .meetingNotesTemplateDocsByAccount)
-    try container.encode(didShowSetup, forKey: .didShowSetup)
+    try container.encode(didFinishSetup, forKey: .didFinishSetup)
     try container.encode(skippedMenubarEvents, forKey: .skippedMenubarEvents)
     try container.encode(macCalendarsEnabled, forKey: .macCalendarsEnabled)
     try container.encode(macCalendarSelections, forKey: .macCalendarSelections)
