@@ -79,6 +79,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
       .sink { [weak self] step in
         guard let self else { return }
         self.showSample(step == .sample ? self.flow.sample : nil)
+        self.keepInFront(step == .sample || step == .place)
         if step == .place {
           self.pointAtStatusItem()
         } else {
@@ -88,6 +89,13 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
       }
       .store(in: &cancellables)
     return window
+  }
+
+  /// Steps about the menubar stay beside it while the user works in other apps.
+  /// The others must let the sign-in page and permission prompts come forward.
+  private func keepInFront(_ inFront: Bool) {
+    window?.level = inFront ? .floating : .normal
+    window?.collectionBehavior = inFront ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
   }
 
   private func showSamplePanel() {

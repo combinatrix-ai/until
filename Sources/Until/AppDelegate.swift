@@ -177,7 +177,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     if !popover.isShown {
       popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
-    return popover.contentViewController?.view.window
+    let window = popover.contentViewController?.view.window
+    window?.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    return window
   }
 
   private func refreshStatus() {
@@ -258,7 +260,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
   private func togglePopover(relativeTo sender: NSStatusBarButton) {
     let popover = sample?.popover ?? self.popover
     if popover.isShown {
-      popover.performClose(sender)
+      // Setup's sample panel stays up until its step is over.
+      if sample == nil { popover.performClose(sender) }
     } else {
       popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
       popover.contentViewController?.view.window?.makeKey()
