@@ -66,6 +66,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
   private static let automaticTitleReductionStep = 4
   private static let occlusionCheckDelay: TimeInterval = 0.08
+  /// A new status item sits off screen until macOS places it, which is not a full menubar.
+  private static let placementGrace: TimeInterval = 1
 
   /// Trimmed so the title hugs the chevron. Status item windows pack flush
   /// (zero gap), so without a title the trim would only eat the margin to the
@@ -95,6 +97,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
   private var statusContent = StatusContent.empty
   private var automaticCompression = AutomaticCompression.expanded
   private var occlusionCheckGeneration = 0
+  private let createdAt = Date()
+  private var wasPlaced = false
 
   init(model: AppModel) {
     self.model = model
@@ -160,6 +164,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
       refreshStatus()
       return
     }
+    automaticCompression = .expanded
     let samplePopover = NSPopover()
     // Stays open while the user drags the time in the setup window.
     samplePopover.behavior = .applicationDefined
@@ -172,8 +177,13 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
   }
 
   /// Opens the sample panel without taking the keyboard from the setup window.
+  /// Returns nil, with the panel closed, when the menubar has no room for Until.
   private func openSamplePanel() -> NSWindow? {
     guard let button = item.button, let popover = sample?.popover else { return nil }
+    guard button.window.map(MenubarVisibility.isShown) == true else {
+      popover.close()
+      return nil
+    }
     if !popover.isShown {
       popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
@@ -189,13 +199,14 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
   private func observeMenubarAvailability() {
     NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)
+      .merge(with: NotificationCenter.default.publisher(for: NSWindow.didMoveNotification))
       .receive(on: DispatchQueue.main)
       .sink { [weak self] notification in
         guard
           let self,
           let window = notification.object as? NSWindow,
           window === self.item.button?.window,
-          !window.occlusionState.contains(.visible)
+          !MenubarVisibility.isShown(window)
         else { return }
         self.scheduleOcclusionCheck()
       }
@@ -337,7 +348,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
     if nextContent != statusContent {
       statusContent = nextContent
-      automaticCompression = .expanded
+      // Retrying the full title on every scrub would make the sample panel jump.
+      if sample == nil { automaticCompression = .expanded }
     }
     applyStatusTitle()
     guard let button = item.button else { return }
@@ -408,8 +420,15 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
       let window = button.window
     else { return }
 
-    let isVisible = window.occlusionState.contains(.visible)
-    guard !isVisible, let nextCompression = nextAutomaticCompression() else { return }
+    guard !MenubarVisibility.isShown(window) else {
+      wasPlaced = true
+      return
+    }
+    guard wasPlaced || Date().timeIntervalSince(createdAt) > Self.placementGrace else {
+      scheduleOcclusionCheck()
+      return
+    }
+    guard let nextCompression = nextAutomaticCompression() else { return }
 
     automaticCompression = nextCompression
     applyStatusTitle()
@@ -503,6 +522,21 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     DispatchQueue.main.async {
       window.makeFirstResponder(nil)
     }
+  }
+}
+
+/// Whether macOS found room for a status item.
+enum MenubarVisibility {
+  @MainActor
+  static func isShown(_ itemWindow: NSWindow) -> Bool {
+    itemWindow.occlusionState.contains(.visible)
+      && isInMenubar(itemWindow.frame, screens: NSScreen.screens.map(\.frame))
+  }
+
+  /// macOS 27 reports items that don't fit as visible, but parks them off screen.
+  static func isInMenubar(_ item: NSRect, screens: [NSRect]) -> Bool {
+    let center = NSPoint(x: item.midX, y: item.midY)
+    return screens.contains { $0.contains(center) && center.y > $0.maxY - 60 }
   }
 }
 

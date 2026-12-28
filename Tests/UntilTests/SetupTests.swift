@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Until
 
@@ -63,6 +64,16 @@ final class SetupTests: XCTestCase {
     model.startSamplePreview()
     XCTAssertFalse(model.state.events.isEmpty)
     XCTAssertFalse(model.hasConnectedCalendars)
+  }
+
+  func testStatusItemParkedOffScreenIsNotInTheMenubar() {
+    let screen = NSRect(x: 0, y: 0, width: 1496, height: 967)
+    let below = NSRect(x: 0, y: -1080, width: 1920, height: 1080)
+    let shown = NSRect(x: 857, y: 936, width: 154, height: 33)
+    let parked = NSRect(x: 0, y: -33, width: 154, height: 33)
+    XCTAssertTrue(MenubarVisibility.isInMenubar(shown, screens: [screen]))
+    XCTAssertFalse(MenubarVisibility.isInMenubar(parked, screens: [screen]))
+    XCTAssertTrue(MenubarVisibility.isInMenubar(shown, screens: [below, screen]))
   }
 
   func testDemoFlagSelectsSetup() {

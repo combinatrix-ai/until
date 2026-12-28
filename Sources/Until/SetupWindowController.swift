@@ -12,6 +12,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
   private let onClose: (_ finished: Bool) -> Void
   private var window: NSWindow?
   private var arrow: NSPanel?
+  private weak var samplePanel: NSWindow?
   private var finished = false
   private var cancellables = Set<AnyCancellable>()
 
@@ -68,8 +69,12 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
       .merge(with: center.publisher(for: NSWindow.didMoveNotification, object: itemWindow))
       .debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
       .sink { [weak self] _ in
-        guard let self, self.flow.step == .place, !self.finished else { return }
-        self.pointAtStatusItem()
+        guard let self, !self.finished else { return }
+        switch self.flow.step {
+        case .sample: self.showSamplePanel()
+        case .place: self.pointAtStatusItem()
+        case .open, .connect: break
+        }
       }
       .store(in: &cancellables)
     flow.$step
@@ -102,25 +107,32 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
     // The status item shortens its title until macOS finds room for it.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
       guard let self, self.flow.step == .sample, !self.finished, let window = self.window else { return }
+      // Moving the window now would pull the time slider from under the pointer.
+      guard NSEvent.pressedMouseButtons == 0 else {
+        self.showSamplePanel()
+        return
+      }
       self.flow.statusItemIsHidden = !self.statusItemIsVisible
-      guard !self.flow.statusItemIsHidden,
-            let panel = self.openSamplePanel(),
+      let wasOpen = self.samplePanel?.isVisible ?? false
+      self.samplePanel = self.openSamplePanel()
+      guard let panel = self.samplePanel,
+            !wasOpen || panel.frame.intersects(window.frame),
             let visible = panel.screen?.visibleFrame
       else { return }
-      let gap: CGFloat = 16
+      let gap: CGFloat = 32
       let size = window.frame.size
       let left = panel.frame.minX - gap - size.width
       let right = min(panel.frame.maxX + gap, visible.maxX - size.width)
       let origin = NSPoint(
         x: left >= visible.minX ? left : right,
-        y: panel.frame.maxY - gap - size.height
+        y: panel.frame.maxY - 16 - size.height
       )
       self.move(window, to: origin)
     }
   }
 
   private var statusItemIsVisible: Bool {
-    statusButton?.window?.occlusionState.contains(.visible) ?? false
+    statusButton?.window.map(MenubarVisibility.isShown) ?? false
   }
 
   private func move(_ window: NSWindow, to origin: NSPoint) {
