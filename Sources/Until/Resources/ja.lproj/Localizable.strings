@@ -400,7 +400,8 @@
 /* MARK: - Setup window */
 "Until counts down to it, so you can stop checking the clock." = "開始までの時間を表示するので、時計を気にせずに済みます。";
 "Move through a sample day." = "サンプルの一日を動かしてみる";
-"Drag the time and watch the menubar." = "時刻をドラッグすると、メニューバーの表示が変わります。";
+"Drag the time and watch the menubar and its panel." = "時刻をドラッグすると、メニューバーとパネルの表示が変わります。";
+"Drag the time and see what Until shows." = "時刻をドラッグすると、Untilの表示が変わります。";
 "Choose where your meetings come from." = "予定の読み込み元を選ぶ";
 "One is enough. You can change this later in Settings." = "どちらか1つで使えます。あとで設定から変えられます。";
 "Your menubar is full." = "メニューバーがいっぱいです";

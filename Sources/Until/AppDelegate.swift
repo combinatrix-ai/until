@@ -50,6 +50,12 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     case empty
   }
 
+  private struct Sample {
+    var model: AppModel
+    var popover: NSPopover
+    var updates: AnyCancellable
+  }
+
   private enum AutomaticCompression: Equatable {
     case expanded
     /// Zero keeps only the event time; positive values keep that many title
@@ -79,8 +85,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
   private var cancellables = Set<AnyCancellable>()
   private var settingsWindow: NSWindow?
   private var setup: SetupWindowController?
-  /// Replaces the real status while the setup window demonstrates it.
-  private var menubarSample: MenubarSample?
+  /// Stands in for the real model and popover while setup shows the sample day.
+  private var sample: Sample?
   private var hotkeyManager: HotkeyManager?
   private var joinHotkeyManager: HotkeyManager?
   /// When true the menubar shows only the icon, hiding the event text. Toggled by
@@ -101,13 +107,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
       if !self.model.joinNextMeeting() { self.shakeStatusItem() }
     }
     popover.behavior = .transient
-    popover.delegate = self
-    popover.contentSize = NSSize(width: 390, height: 520)
-    popover.contentViewController = NSHostingController(rootView: PanelView(
-      model: model,
-      openSettings: { [weak self] in self?.showSettings() },
-      openSetup: { [weak self] in self?.showSetup(at: .connect) }
-    ))
+    configure(popover, showing: model)
 
     if let button = item.button {
       button.image = Self.iconOnlyStatusImage
@@ -117,7 +117,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
       button.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
     model.$state.combineLatest(model.$config).sink { [weak self] state, config in
-      self?.updateStatus(state: state, config: config)
+      guard let self, self.sample == nil else { return }
+      self.updateStatus(state: state, config: config, now: Date())
     }.store(in: &cancellables)
     model.$config
       .map { ($0.hotkeyEnabled, $0.hotkeyPreset) }
@@ -138,6 +139,50 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
       }
       .store(in: &cancellables)
     observeMenubarAvailability()
+  }
+
+  private func configure(_ popover: NSPopover, showing model: AppModel) {
+    popover.delegate = self
+    popover.contentSize = NSSize(width: 390, height: 520)
+    popover.contentViewController = NSHostingController(rootView: PanelView(
+      model: model,
+      openSettings: { [weak self] in self?.showSettings() },
+      openSetup: { [weak self] in self?.showSetup(at: .connect) }
+    ))
+  }
+
+  /// Swaps the menubar text and panel over to `sampleModel`; nil restores the real ones.
+  private func showSample(_ sampleModel: AppModel?) {
+    guard sample?.model !== sampleModel else { return }
+    sample?.popover.close()
+    sample = nil
+    guard let sampleModel else {
+      refreshStatus()
+      return
+    }
+    let samplePopover = NSPopover()
+    // Stays open while the user drags the time in the setup window.
+    samplePopover.behavior = .applicationDefined
+    configure(samplePopover, showing: sampleModel)
+    let updates = sampleModel.$state.sink { [weak self, weak sampleModel] state in
+      guard let self, let sampleModel else { return }
+      self.updateStatus(state: state, config: sampleModel.config, now: sampleModel.now)
+    }
+    sample = Sample(model: sampleModel, popover: samplePopover, updates: updates)
+  }
+
+  /// Opens the sample panel without taking the keyboard from the setup window.
+  private func openSamplePanel() -> NSWindow? {
+    guard let button = item.button, let popover = sample?.popover else { return nil }
+    if !popover.isShown {
+      popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+    return popover.contentViewController?.view.window
+  }
+
+  private func refreshStatus() {
+    let shown = sample?.model ?? model
+    updateStatus(state: shown.state, config: shown.config, now: shown.now)
   }
 
   private func observeMenubarAvailability() {
@@ -183,7 +228,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
       if !collapsed {
         automaticCompression = .expanded
       }
-      updateStatus(state: model.state, config: model.config)
+      refreshStatus()
       return
     }
     // ⌥-click joins the meeting shown in the menubar instead of opening the
@@ -211,6 +256,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
   }
 
   private func togglePopover(relativeTo sender: NSStatusBarButton) {
+    let popover = sample?.popover ?? self.popover
     if popover.isShown {
       popover.performClose(sender)
     } else {
@@ -244,6 +290,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
   func popoverWillShow(_ notification: Notification) {
     NotificationCenter.default.post(name: .untilPopoverWillShow, object: nil)
     guard
+      let popover = notification.object as? NSPopover,
       let frameView = popover.contentViewController?.view.window?.contentView?.superview,
       !frameView.subviews.contains(where: { $0 is OpaquePopoverBackdropView })
     else { return }
@@ -259,16 +306,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
   }
 
-  private func updateStatus(state: AppState, config: AppConfig) {
-    let now = Date()
+  private func updateStatus(state: AppState, config: AppConfig, now: Date) {
     let nextContent: StatusContent
-    if let menubarSample {
-      nextContent = .event(
-        when: menubarSample.when,
-        title: menubarSample.title,
-        maximumTitleCharacters: config.maxTitleLength
-      )
-    } else if let next = state.next {
+    if let next = state.next {
       let when: String
       if next.allDay {
         when = loc("all-day")
@@ -419,11 +459,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         model: model,
         step: step,
         statusButton: item.button,
-        showSample: { [weak self] sample in
-          guard let self else { return }
-          self.menubarSample = sample
-          self.updateStatus(state: self.model.state, config: self.model.config)
-        },
+        showSample: { [weak self] in self?.showSample($0) },
+        openSamplePanel: { [weak self] in self?.openSamplePanel() },
         onClose: { [weak self] finished in
           guard let self else { return }
           self.setup = nil

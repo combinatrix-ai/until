@@ -7,7 +7,8 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
   private let model: AppModel
   private let flow: SetupFlow
   private let statusButton: NSStatusBarButton?
-  private let showSample: (MenubarSample?) -> Void
+  private let showSample: (AppModel?) -> Void
+  private let openSamplePanel: () -> NSWindow?
   private let onClose: (_ finished: Bool) -> Void
   private var window: NSWindow?
   private var arrow: NSPanel?
@@ -18,12 +19,14 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
     model: AppModel,
     step: SetupStep,
     statusButton: NSStatusBarButton?,
-    showSample: @escaping (MenubarSample?) -> Void,
+    showSample: @escaping (AppModel?) -> Void,
+    openSamplePanel: @escaping () -> NSWindow?,
     onClose: @escaping (_ finished: Bool) -> Void
   ) {
     self.model = model
     self.statusButton = statusButton
     self.showSample = showSample
+    self.openSamplePanel = openSamplePanel
     self.onClose = onClose
     flow = SetupFlow(step: step)
     super.init()
@@ -55,10 +58,8 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
     window.delegate = self
     window.layoutIfNeeded()
     window.center()
-    flow.$step.combineLatest(flow.$day)
-      .sink { [weak self] step, day in
-        self?.showSample(step == .sample ? day.menubar : nil)
-      }
+    flow.$day
+      .sink { [flow] day in flow.sample.showSampleDay(day) }
       .store(in: &cancellables)
     // Its title changes width as the sample day starts, which moves the item.
     let center = NotificationCenter.default
@@ -76,19 +77,55 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
       // The window has its new size only after SwiftUI lays the step out.
       .receive(on: DispatchQueue.main)
       .sink { [weak self] step in
+        guard let self else { return }
+        self.showSample(step == .sample ? self.flow.sample : nil)
         if step == .place {
-          self?.pointAtStatusItem()
+          self.pointAtStatusItem()
         } else {
-          self?.stopPointing()
+          self.stopPointing()
         }
+        if step == .sample { self.showSamplePanel() }
       }
       .store(in: &cancellables)
     return window
   }
 
+  private func showSamplePanel() {
+    // The status item shortens its title until macOS finds room for it.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+      guard let self, self.flow.step == .sample, !self.finished, let window = self.window else { return }
+      self.flow.statusItemIsHidden = !self.statusItemIsVisible
+      guard !self.flow.statusItemIsHidden,
+            let panel = self.openSamplePanel(),
+            let visible = panel.screen?.visibleFrame
+      else { return }
+      let gap: CGFloat = 16
+      let size = window.frame.size
+      let left = panel.frame.minX - gap - size.width
+      let right = min(panel.frame.maxX + gap, visible.maxX - size.width)
+      let origin = NSPoint(
+        x: left >= visible.minX ? left : right,
+        y: panel.frame.maxY - gap - size.height
+      )
+      self.move(window, to: origin)
+    }
+  }
+
+  private var statusItemIsVisible: Bool {
+    statusButton?.window?.occlusionState.contains(.visible) ?? false
+  }
+
+  private func move(_ window: NSWindow, to origin: NSPoint) {
+    window.setFrame(
+      NSRect(origin: origin, size: window.frame.size),
+      display: true,
+      animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    )
+  }
+
   private func pointAtStatusItem() {
     guard let window, let itemWindow = statusButton?.window, let screen = itemWindow.screen else { return }
-    flow.statusItemIsHidden = !itemWindow.occlusionState.contains(.visible)
+    flow.statusItemIsHidden = !statusItemIsVisible
     guard !flow.statusItemIsHidden else { return }
     statusButton?.highlight(true)
 
@@ -103,11 +140,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
     let rightmost = visible.maxX - window.frame.width - 12
     let left = min(max(item.midX - window.frame.width / 2, visible.minX + 12), rightmost)
     let origin = NSPoint(x: left, y: panel.frame.minY - 6 - window.frame.height)
-    window.setFrame(
-      NSRect(origin: origin, size: window.frame.size),
-      display: true,
-      animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    )
+    move(window, to: origin)
   }
 
   private func stopPointing() {

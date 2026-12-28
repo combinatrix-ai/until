@@ -20,6 +20,7 @@ struct PanelView: View {
   @ObservedObject var model: AppModel
   var openSettings: () -> Void
   var openSetup: () -> Void
+  var height: CGFloat = 520
   @State private var showQuitConfirm = false
   @State private var scrollResetToken = 0
   @State private var heroIsVisible = true
@@ -27,13 +28,13 @@ struct PanelView: View {
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 30)) { context in
-      let now = context.date
+      let now = model.sampleTime ?? context.date
       VStack(spacing: 0) {
         content(now: now)
         Divider()
         footer(now: now)
       }
-      .frame(width: 390, height: 520)
+      .frame(width: 390, height: height)
       // Solid surface matching the timeline's background, so the hero, rail,
       // and footer don't show NSPopover's frosted material while the content
       // body is opaque (the popover chrome — corners and arrow — is painted

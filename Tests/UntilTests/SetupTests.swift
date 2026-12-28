@@ -20,22 +20,37 @@ final class SetupTests: XCTestCase {
     XCTAssertFalse(try JSONDecoder().decode(AppConfig.self, from: data).didShowSetup)
   }
 
-  func testSampleDayCountsDownToTheNextMeeting() {
+  @MainActor
+  func testScrubbingTheSampleDayMovesTheMenubarEvent() {
+    let model = AppModel(options: AppRuntimeOptions(demoMode: true, demoScenario: .setup))
     var day = SampleDay()
-    XCTAssertEqual(day.next.title, "Design review")
-    XCTAssertEqual(day.menubar.when, loc("in %@", "7m"))
+    model.showSampleDay(day)
+    XCTAssertEqual(model.menubarEvent?.title, loc("Design review"))
+    XCTAssertEqual(model.menubarEvent?.startMinutesFromNow, 7)
 
-    day.minute = 10 * 60
-    XCTAssertEqual(day.next.title, "Project work block")
-    XCTAssertEqual(day.menubar.when, loc("in %@", "1h30m"))
+    day.minute = 11 * 60
+    model.showSampleDay(day)
+    XCTAssertEqual(model.menubarEvent?.title, loc("Project work block"))
+    XCTAssertEqual(model.menubarEvent?.startMinutesFromNow, 30)
   }
 
-  func testSampleDayAlwaysHasAnUpcomingMeeting() {
+  @MainActor
+  func testSampleDayAlwaysHasAMenubarEvent() {
+    let model = AppModel(options: AppRuntimeOptions(demoMode: true, demoScenario: .setup))
     var day = SampleDay()
-    for minute in [0, SampleDay.range.lowerBound, SampleDay.range.upperBound, 24 * 60] {
+    for minute in SampleDay.range {
       day.minute = minute
-      XCTAssertGreaterThan(day.next.minute, day.minute)
+      model.showSampleDay(day)
+      XCTAssertNotNil(model.menubarEvent, "minute \(minute)")
     }
+  }
+
+  @MainActor
+  func testRefreshKeepsTheSampleDay() async {
+    let model = AppModel(options: AppRuntimeOptions(demoMode: true, demoScenario: .setup))
+    model.showSampleDay(SampleDay())
+    await model.refresh()
+    XCTAssertEqual(model.menubarEvent?.title, loc("Design review"))
   }
 
   @MainActor

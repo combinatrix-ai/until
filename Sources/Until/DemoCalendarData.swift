@@ -179,6 +179,30 @@ enum DemoCalendarData {
       .sorted { $0.startDate < $1.startDate }
   }
 
+  static func sampleDayEvents(now: Date) -> [CalendarEvent] {
+    let work = calendarDefinitions[2]
+    return SampleDay.meetings.compactMap { meeting in
+      let spec = DemoEventSpec(
+        id: "sample-\(meeting.id)",
+        title: loc(meeting.title),
+        start: SampleDay.date(atMinute: meeting.minute),
+        end: SampleDay.date(atMinute: meeting.minute + meeting.duration),
+        calendar: calendarRef(for: work),
+        accountEmail: workAccountEmail,
+        attendees: meeting.isCall
+          ? [
+            attendee("maya@acme.co", "Maya Chen", "accepted"),
+            attendee("ren@acme.co", "Ren Sato", "accepted")
+          ]
+          : [],
+        conferenceUrl: meeting.isCall ? "https://meet.google.com/abc-defg-hij" : "",
+        colorId: "",
+        transparency: "busy"
+      )
+      return event(spec, now: now)
+    }
+  }
+
   static func noteResult(for event: CalendarEvent) -> MeetingNoteResult {
     MeetingNoteResult(
       webViewLink: "https://docs.google.com/document/d/demo-\(event.id)/edit"

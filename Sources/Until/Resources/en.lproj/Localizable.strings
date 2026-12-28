@@ -400,7 +400,8 @@
 /* MARK: - Setup window */
 "Until counts down to it, so you can stop checking the clock." = "Until counts down to it, so you can stop checking the clock.";
 "Move through a sample day." = "Move through a sample day.";
-"Drag the time and watch the menubar." = "Drag the time and watch the menubar.";
+"Drag the time and watch the menubar and its panel." = "Drag the time and watch the menubar and its panel.";
+"Drag the time and see what Until shows." = "Drag the time and see what Until shows.";
 "Choose where your meetings come from." = "Choose where your meetings come from.";
 "One is enough. You can change this later in Settings." = "One is enough. You can change this later in Settings.";
 "Your menubar is full." = "Your menubar is full.";

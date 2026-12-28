@@ -21,7 +21,7 @@ struct SetupView: View {
         .fixedSize(horizontal: false, vertical: true)
         switch flow.step {
         case .open: EmptyView()
-        case .sample: SetupSample(day: $flow.day)
+        case .sample: SetupSample(flow: flow)
         case .connect: SetupConnections(model: model)
         case .place: loginRow
         }
@@ -44,8 +44,10 @@ struct SetupView: View {
         loc("Your next meeting, always in the menubar."),
         loc("Until counts down to it, so you can stop checking the clock.")
       )
+    case .sample where flow.statusItemIsHidden:
+      return (loc("Move through a sample day."), loc("Drag the time and see what Until shows."))
     case .sample:
-      return (loc("Move through a sample day."), loc("Drag the time and watch the menubar."))
+      return (loc("Move through a sample day."), loc("Drag the time and watch the menubar and its panel."))
     case .connect:
       return (
         loc("Choose where your meetings come from."),
@@ -204,55 +206,38 @@ private struct SetupOpening: View {
 }
 
 private struct SetupSample: View {
-  @Binding var day: SampleDay
+  @ObservedObject var flow: SetupFlow
+
+  private var time: String { clock(SampleDay.date(atMinute: flow.day.minute)) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-      VStack(spacing: Theme.Spacing.md) {
-        ForEach(SampleDay.meetings) { meeting in
-          row(meeting)
-        }
+      if flow.statusItemIsHidden {
+        PanelView(model: flow.sample, openSettings: {}, openSetup: {}, height: 360)
+          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
+          .overlay {
+            RoundedRectangle(cornerRadius: Theme.Radius.md)
+              .strokeBorder(Color.primary.opacity(0.12))
+          }
+          .padding(.horizontal, -4)
       }
-      .card(.inset, padding: Theme.Spacing.md)
       VStack(spacing: Theme.Spacing.xs) {
         HStack {
           Text(loc("Time"))
           Spacer()
-          Text(clock(SampleDay.date(atMinute: day.minute)))
+          Text(time)
             .monospacedDigit()
         }
         .fontWeight(.medium)
         Slider(
           value: Binding(
-            get: { Double(day.minute) },
-            set: { day.minute = Int($0.rounded()) }
+            get: { Double(flow.day.minute) },
+            set: { flow.day.minute = Int($0.rounded()) }
           ),
           in: Double(SampleDay.range.lowerBound)...Double(SampleDay.range.upperBound)
         )
         .accessibilityLabel(loc("Time"))
-        .accessibilityValue(clock(SampleDay.date(atMinute: day.minute)))
-      }
-    }
-  }
-
-  private func row(_ meeting: SampleDay.Meeting) -> some View {
-    let isNext = meeting == day.next
-    return HStack(spacing: Theme.Spacing.sm) {
-      Text(clock(SampleDay.date(atMinute: meeting.minute)))
-        .font(.callout.monospacedDigit())
-        .foregroundStyle(.secondary)
-        .frame(width: 72, alignment: .leading)
-      Circle()
-        .fill(isNext ? BrandColor.mark : Color.primary.opacity(0.2))
-        .frame(width: 9, height: 9)
-      Text(loc(meeting.title))
-        .fontWeight(isNext ? .semibold : .regular)
-        .foregroundStyle(meeting.minute <= day.minute ? .secondary : .primary)
-      Spacer()
-      if isNext {
-        Text(day.menubar.when)
-          .font(.callout.monospacedDigit().weight(.semibold))
-          .foregroundStyle(BrandColor.action)
+        .accessibilityValue(time)
       }
     }
   }
