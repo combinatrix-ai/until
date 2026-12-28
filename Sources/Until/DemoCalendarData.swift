@@ -21,6 +21,9 @@ struct AppRuntimeOptions: Hashable {
     /// the reminder banner. "Design review" is anchored just past the lead
     /// window so the banner fires seconds after launch instead of minutes.
     case notification
+    /// `--demo-setup` / `UNTIL_DEMO_SETUP`: the setup window with nothing
+    /// connected. Allowing Mac calendars always shows the refused state.
+    case setup
   }
 
   var demoMode: Bool
@@ -45,6 +48,7 @@ struct AppRuntimeOptions: Hashable {
       environmentKey: "UNTIL_DEMO_NOTIFICATION",
       scenario: .notification
     ),
+    DemoSwitch(flag: "--demo-setup", environmentKey: "UNTIL_DEMO_SETUP", scenario: .setup),
     DemoSwitch(flag: "--demo-overlap", environmentKey: "UNTIL_DEMO_OVERLAP", scenario: .overlap),
     DemoSwitch(flag: "--demo-free", environmentKey: "UNTIL_DEMO_FREE", scenario: .freeDay),
     DemoSwitch(flag: "--demo-now", environmentKey: "UNTIL_DEMO_NOW", scenario: .inProgress),
@@ -175,6 +179,30 @@ enum DemoCalendarData {
       .sorted { $0.startDate < $1.startDate }
   }
 
+  static func sampleDayEvents(now: Date) -> [CalendarEvent] {
+    let work = calendarDefinitions[2]
+    return SampleDay.meetings.compactMap { meeting in
+      let spec = DemoEventSpec(
+        id: "sample-\(meeting.id)",
+        title: loc(meeting.title),
+        start: SampleDay.date(atMinute: meeting.minute),
+        end: SampleDay.date(atMinute: meeting.minute + meeting.duration),
+        calendar: calendarRef(for: work),
+        accountEmail: workAccountEmail,
+        attendees: meeting.isCall
+          ? [
+            attendee("maya@acme.co", "Maya Chen", "accepted"),
+            attendee("ren@acme.co", "Ren Sato", "accepted")
+          ]
+          : [],
+        conferenceUrl: meeting.isCall ? "https://meet.google.com/abc-defg-hij" : "",
+        colorId: "",
+        transparency: "busy"
+      )
+      return event(spec, now: now)
+    }
+  }
+
   static func noteResult(for event: CalendarEvent) -> MeetingNoteResult {
     MeetingNoteResult(
       webViewLink: "https://docs.google.com/document/d/demo-\(event.id)/edit"
@@ -219,7 +247,7 @@ enum DemoCalendarData {
     scenario: AppRuntimeOptions.DemoScenario
   ) -> Date {
     switch scenario {
-    case .upcoming:
+    case .upcoming, .setup:
       return nextHalfHour(after: now)
     case .inProgress:
       return nextHalfHour(after: minutes(from: now, 25))
@@ -276,7 +304,7 @@ enum DemoCalendarData {
       + holdAndPickupSpecs(context)
       + tomorrowSpecs(context)
     switch scenario {
-    case .upcoming:
+    case .upcoming, .setup:
       break
     case .inProgress:
       specs += inProgressSpecs(context, startOffset: -5, endOffset: 25)

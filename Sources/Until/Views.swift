@@ -19,6 +19,8 @@ private enum TimelineScrollSpace {
 struct PanelView: View {
   @ObservedObject var model: AppModel
   var openSettings: () -> Void
+  var openSetup: () -> Void
+  var height: CGFloat = 520
   @State private var showQuitConfirm = false
   @State private var scrollResetToken = 0
   @State private var heroIsVisible = true
@@ -26,13 +28,13 @@ struct PanelView: View {
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 30)) { context in
-      let now = context.date
+      let now = model.sampleTime ?? context.date
       VStack(spacing: 0) {
         content(now: now)
         Divider()
         footer(now: now)
       }
-      .frame(width: 390, height: 520)
+      .frame(width: 390, height: height)
       // Solid surface matching the timeline's background, so the hero, rail,
       // and footer don't show NSPopover's frosted material while the content
       // body is opaque (the popover chrome — corners and arrow — is painted
@@ -49,10 +51,17 @@ struct PanelView: View {
   private func content(now: Date) -> some View {
     let hasEvents = !(model.state.events.isEmpty && model.state.allDayEvents.isEmpty)
     if model.isPreviewingSample {
-      SamplePreviewBanner(model: model)
+      SamplePreviewBanner(connect: openSetup)
     }
     if !model.state.auth.authenticated {
-      OnboardingView(model: model)
+      EmptyStateView(
+        systemImage: "calendar.badge.plus",
+        title: loc("Connect a calendar to see your next meeting.")
+      ) {
+        Button(loc("Set up Until"), action: openSetup)
+          .buttonStyle(.borderedProminent)
+      }
+      .frame(maxHeight: .infinity)
     } else if let error = model.state.lastError, !hasEvents {
       // Full-screen error only when there's nothing cached to show.
       EmptyStateView(systemImage: "exclamationmark.triangle", title: loc("Sync Error"), detail: error)
@@ -346,125 +355,9 @@ struct GoogleDataDisclosureView: View {
   }
 }
 
-/// First-run experience shown in the popover when no calendar is connected.
-/// Mac calendars come first (no sign-in); Google adds notes and Meet links; a
-/// sample day lets people see the timeline before choosing either.
-struct OnboardingView: View {
-  @ObservedObject var model: AppModel
-
-  var body: some View {
-    ScrollView(.vertical) {
-      VStack(spacing: Theme.Spacing.md) {
-        VStack(spacing: Theme.Spacing.xs) {
-          ZStack {
-            Circle()
-              .fill(Color.accentColor.opacity(0.12))
-              .frame(width: 44, height: 44)
-            Image(nsImage: BrandIcon.menubarImage(size: 22))
-              .renderingMode(.template)
-              .foregroundStyle(Color.accentColor)
-          }
-          Text(loc("Your next meeting, always in the menubar."))
-            .font(.callout.weight(.medium))
-            .multilineTextAlignment(.center)
-          Button {
-            model.startSamplePreview()
-          } label: {
-            Label(loc("Try it with a sample day"), systemImage: "sparkles")
-              .font(.caption)
-          }
-          .buttonStyle(.link)
-        }
-
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-          optionHeader(systemImage: "calendar", title: loc("Calendars on this Mac"))
-          Text(loc("Use the events already in the Calendar app — iCloud, Google, Outlook, and more. No sign-in."))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-          Button {
-            model.enableMacCalendars()
-          } label: {
-            Text(loc("Use Calendars on This Mac"))
-              .frame(maxWidth: .infinity)
-          }
-          .controlSize(.large)
-          .buttonStyle(.borderedProminent)
-          .disabled(model.isSigningIn)
-          if let error = model.macCalendarError {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-              InlineErrorView(message: error)
-              Button(loc("Open System Settings")) { model.openCalendarPrivacySettings() }
-                .buttonStyle(.link)
-                .font(.caption)
-            }
-          }
-        }
-        .card(.inset, padding: Theme.Spacing.md)
-
-        HStack(spacing: Theme.Spacing.sm) {
-          Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
-          Text(loc("or"))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-          Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
-        }
-
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-          optionHeader(systemImage: "person.crop.circle", title: loc("Google account"))
-          Text(loc("Adds one-click meeting notes and Google Meet links."))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-          GoogleDataDisclosureView()
-          Button {
-            model.startLogin()
-          } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-              if model.isSigningIn {
-                ProgressView()
-                  .controlSize(.small)
-              }
-              Text(model.isSigningIn ? loc("Opening Google sign-in…") : loc("Sign in with Google"))
-            }
-            .frame(maxWidth: .infinity)
-          }
-          .controlSize(.large)
-          .disabled(model.isSigningIn)
-
-          if model.isSigningIn {
-            Button(loc("Cancel")) {
-              model.cancelSignIn()
-            }
-            .buttonStyle(.borderless)
-            .frame(maxWidth: .infinity)
-          }
-          if let error = model.signInError ?? model.state.lastError {
-            InlineErrorView(message: error)
-          }
-        }
-        .card(.inset, padding: Theme.Spacing.md)
-      }
-      .frame(maxWidth: 320)
-      .frame(maxWidth: .infinity)
-      .padding(.horizontal, Theme.Spacing.xl)
-      .padding(.vertical, Theme.Spacing.md)
-    }
-  }
-
-  private func optionHeader(systemImage: String, title: String) -> some View {
-    HStack(spacing: Theme.Spacing.sm) {
-      Image(systemName: systemImage)
-        .foregroundStyle(Color.accentColor)
-      Text(title)
-        .font(.callout.weight(.semibold))
-    }
-  }
-}
-
 /// Shown above the timeline while the sample day is on, with the way out.
 private struct SamplePreviewBanner: View {
-  @ObservedObject var model: AppModel
+  var connect: () -> Void
 
   var body: some View {
     HStack(spacing: Theme.Spacing.sm) {
@@ -472,9 +365,7 @@ private struct SamplePreviewBanner: View {
       Text(loc("Sample day"))
         .font(.caption.weight(.semibold))
       Spacer(minLength: Theme.Spacing.sm)
-      Button(loc("Connect calendars")) {
-        model.endSamplePreview()
-      }
+      Button(loc("Connect calendars"), action: connect)
       .buttonStyle(.link)
       .font(.caption.weight(.semibold))
     }
@@ -2224,13 +2115,15 @@ struct SettingsView: View {
   }()
 
   @ObservedObject var model: AppModel
+  var openSetup: () -> Void
   @State private var draft: AppConfig
   @State private var usesCustomFetchWindow: Bool
   @State private var saveTask: Task<Void, Never>?
   @State private var selection: Section? = .accounts
 
-  init(model: AppModel) {
+  init(model: AppModel, openSetup: @escaping () -> Void) {
     self.model = model
+    self.openSetup = openSetup
     _draft = State(initialValue: model.config)
     _usesCustomFetchWindow = State(initialValue: !Self.isPresetFetchWindow(model.config.lookaheadHours))
     _selection = State(
@@ -2319,6 +2212,9 @@ struct SettingsView: View {
             .font(.caption)
             .foregroundStyle(.red)
             .textSelection(.enabled)
+        }
+        SettingRow(loc("Setup"), subtitle: loc("See the introduction again")) {
+          Button(loc("Show Setup…"), action: openSetup)
         }
         Divider()
         SettingRow(loc("Global shortcut"), subtitle: loc("Toggle the Until popover from anywhere")) {

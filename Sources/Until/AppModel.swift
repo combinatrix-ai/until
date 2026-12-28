@@ -34,6 +34,10 @@ final class AppModel: ObservableObject {
   /// be tried without signing in. Nothing is persisted, notified, or shared
   /// with the widget while it is on.
   @Published private(set) var isPreviewingSample = false
+  /// The moment setup's sample day is scrubbed to. Everything shown follows it
+  /// in place of the clock.
+  @Published private(set) var sampleTime: Date?
+  var now: Date { sampleTime ?? Date() }
 
   /// Launch-at-login via `SMAppService` only works from a real .app bundle. In
   /// bare `swift run` dev mode the row is shown disabled — same bundle check
@@ -91,14 +95,13 @@ final class AppModel: ObservableObject {
     startAlerts.onJoin = { [weak self] event in self?.join(event) }
     startAlerts.onOpen = { [weak self] event in self?.open(event) }
     refreshLaunchAtLoginState()
-    applyDefaultLaunchAtLoginIfNeeded()
     if runtimeOptions.demoMode {
       // The notification scenario needs the real authorization state so the
       // system prompt is raised and the reminder can actually be delivered.
       if !runtimeOptions.allowsNotifications {
         notificationAuthorizationState = .unavailable
       }
-      loadDemoData(now: Date())
+      loadDemoData(now: now)
       startTimers()
       if runtimeOptions.allowsNotifications {
         Task { await refreshNotificationAuthorizationState() }
@@ -136,10 +139,21 @@ final class AppModel: ObservableObject {
     runtimeOptions.demoMode || isPreviewingSample
   }
 
+  var hasConnectedCalendars: Bool {
+    state.auth.authenticated && !isPreviewingSample
+  }
+
   func startSamplePreview() {
-    guard !runtimeOptions.demoMode, !state.auth.authenticated else { return }
+    guard !state.auth.authenticated else { return }
     isPreviewingSample = true
-    loadDemoData(now: Date())
+    loadDemoData(now: now)
+  }
+
+  /// Only for a demo-mode model: replaces its events with the sample day.
+  func showSampleDay(_ day: SampleDay) {
+    guard runtimeOptions.demoMode else { return }
+    sampleTime = SampleDay.date(atMinute: day.minute)
+    loadDemoData(now: now)
   }
 
   func endSamplePreview() {
@@ -165,16 +179,17 @@ final class AppModel: ObservableObject {
 
   /// Turns on Mac calendars, asking macOS for access first when needed.
   func enableMacCalendars() {
-    guard !runtimeOptions.demoMode else { return }
+    guard !runtimeOptions.demoMode else {
+      if runtimeOptions.demoScenario == .setup { macCalendarError = Self.macCalendarDeniedMessage }
+      return
+    }
     endSamplePreview()
     macCalendarError = nil
     Task {
       let granted = await macCalendars.requestAccess()
       macCalendarAccess = MacCalendarSource.access()
       guard granted else {
-        macCalendarError = loc(
-          "Until can't read your calendars. Allow access in System Settings → Privacy & Security → Calendars."
-        )
+        macCalendarError = Self.macCalendarDeniedMessage
         return
       }
       var next = config
@@ -182,6 +197,26 @@ final class AppModel: ObservableObject {
       saveConfig(next)
       updateAuthState()
     }
+  }
+
+  private static var macCalendarDeniedMessage: String {
+    loc("Until can't read your calendars. Allow access in System Settings → Privacy & Security → Calendars.")
+  }
+
+  /// Picks up a permission granted in System Settings after it was refused here.
+  func retryMacCalendarsIfAllowed() {
+    guard macCalendarError != nil, MacCalendarSource.access() == .authorized else { return }
+    enableMacCalendars()
+  }
+
+  var needsSetup: Bool {
+    runtimeOptions.demoMode ? runtimeOptions.demoScenario == .setup : !config.didFinishSetup
+  }
+
+  func markSetupFinished() {
+    guard !runtimeOptions.demoMode, !config.didFinishSetup else { return }
+    config.didFinishSetup = true
+    persistConfig()
   }
 
   func disableMacCalendars() {
@@ -230,10 +265,10 @@ final class AppModel: ObservableObject {
     invalidateCalendarCoverage()
     config = normalized(next)
     if isDemo {
-      if isPreviewingSample {
+      if !runtimeOptions.demoMode {
         persistConfig()
       }
-      loadDemoData(now: Date())
+      loadDemoData(now: now)
       startTimers()
       return
     }
@@ -390,7 +425,7 @@ final class AppModel: ObservableObject {
 
   func logout(email: String? = nil) async {
     guard !isDemo else {
-      loadDemoData(now: Date())
+      loadDemoData(now: now)
       return
     }
     do {
@@ -429,7 +464,7 @@ final class AppModel: ObservableObject {
     if isDemo {
       isRefreshing = true
       reminderGate = .open
-      loadDemoData(now: Date())
+      loadDemoData(now: now)
       isRefreshing = false
       return
     }
@@ -683,32 +718,12 @@ final class AppModel: ObservableObject {
     launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
   }
 
-  /// Registers launch-at-login the first time a real .app build starts, then
-  /// records the fact so the user's later choice is never overridden. Runs at
-  /// init and is a no-op in demo mode, when the bundle can't register, or once
-  /// the default has already been applied.
-  private func applyDefaultLaunchAtLoginIfNeeded() {
-    guard !runtimeOptions.demoMode, launchAtLoginAvailable else { return }
-    guard AppModel.shouldApplyDefaultLaunchAtLogin(
-      alreadyApplied: config.didApplyDefaultLaunchAtLogin
-    ) else { return }
-    // Register only if not already enabled; a registration failure still marks
-    // the default applied (we try exactly once) and surfaces via launchAtLoginError.
-    if !launchAtLoginEnabled {
-      setLaunchAtLogin(true)
-    }
-    config.didApplyDefaultLaunchAtLogin = true
-    persistConfig()
-  }
-
-  /// Pure decision: apply the launch-at-login default only when it has never
-  /// been applied before. Availability/demo gating lives at the call site.
-  nonisolated static func shouldApplyDefaultLaunchAtLogin(alreadyApplied: Bool) -> Bool {
-    !alreadyApplied
-  }
-
   func setLaunchAtLogin(_ enabled: Bool) {
     guard launchAtLoginAvailable else { return }
+    guard !runtimeOptions.demoMode else {
+      launchAtLoginEnabled = enabled
+      return
+    }
     launchAtLoginError = nil
     do {
       if enabled {
@@ -819,6 +834,8 @@ final class AppModel: ObservableObject {
   }
 
   func join(_ event: CalendarEvent) {
+    // The sample day's links lead nowhere.
+    guard sampleTime == nil else { return }
     guard let url = EventLinks.conferenceURL(for: event) else { return }
     EventLinks.openMeeting(url, preferDesktopApp: config.openMeetingsInApps)
   }
@@ -1037,7 +1054,7 @@ final class AppModel: ObservableObject {
   }
 
   private func reapplyFilter() {
-    let now = Date()
+    let now = self.now
     let refreshed = refreshedRawEvents(now: now)
     let today = Calendar.current.startOfDay(for: now)
     let passed = RuleEngine.apply(config.filterRules, to: refreshed)
@@ -1268,6 +1285,14 @@ final class AppModel: ObservableObject {
         authenticated: true,
         accounts: demoFixture.accountEmails().map { AccountState(email: $0) }
       )
+    } else if sampleTime != nil {
+      calendars = DemoCalendarData.calendars(selectedIds: [])
+      rawEvents = DemoCalendarData.sampleDayEvents(now: now)
+      state.auth = DemoCalendarData.accountState()
+    } else if runtimeOptions.demoScenario == .setup, !isPreviewingSample {
+      calendars = []
+      rawEvents = []
+      state.auth = AuthState(authenticated: false, accounts: [])
     } else {
       let selectedIds = isPreviewingSample ? [] : config.selectedCalendarIds
       calendars = DemoCalendarData.calendars(selectedIds: selectedIds)
